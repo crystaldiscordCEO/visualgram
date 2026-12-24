@@ -16,6 +16,7 @@ COMPILE = re.compile(r'^(?:C|CXX)_COMPILER__')
 DIRTY = re.compile(r'^\[\d+/\d+\] Building (?:C|CXX) object (.+?)\s*$')
 BROKEN_PCH = re.compile(r'error C(?:1852|1853|1902|2855|2859|3859)\b')
 PCH = 'cmake_pch'
+AUTOGEN = re.compile(r'_autogen/timestamp(?:_' + CONFIG + r')?$')
 FIRST_BUILD = 1577836800
 
 
@@ -191,7 +192,7 @@ def prepare(out, count, limit):
         if not needed.intersection(names):
             continue
         if edge['rule'] == 'CUSTOM_COMMAND':
-            late = any(name.endswith('_autogen/timestamp') for name in names)
+            late = any(AUTOGEN.search(name) for name in names)
             (scanned if late else generated).append(edge['outputs'][0])
         elif COMPILE.match(edge['rule']) and any(PCH in name for name in names):
             headers.append(edge['outputs'][0])
