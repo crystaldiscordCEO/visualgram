@@ -1,5 +1,6 @@
 #include "visualmod/visualmod_box.h"
 
+#include "boxes/star_gift_box.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/settings_common.h"
@@ -8,6 +9,7 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/wrap/vertical_layout.h"
+#include "visualmod/visualmod_format.h"
 #include "visualmod/visualmod_gifts.h"
 #include "visualmod/visualmod_state.h"
 #include "window/window_session_controller.h"
@@ -37,11 +39,18 @@ void MenuBox(
 
 	box->setTitle(rpl::single(u"VisualGram"_q));
 
-	const auto enabled = container->add(object_ptr<Ui::SettingsButton>(
-		container,
-		rpl::single(u"Показывать визуальные данные"_q),
-		st::settingsButtonNoIcon));
-	enabled->toggleOn(rpl::single(was.enabled));
+	const auto addToggle = [&](const QString &title, bool value) {
+		const auto result = container->add(object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(title),
+			st::settingsButtonNoIcon));
+		result->toggleOn(rpl::single(value));
+		return result;
+	};
+	const auto enabled = addToggle(
+		u"Показывать визуальные данные"_q,
+		was.enabled);
+	const auto premium = addToggle(u"Telegram Premium"_q, was.premium);
 
 	const auto addField = [&](const QString &title, const QString &value) {
 		return box->addRow(object_ptr<Ui::InputField>(
@@ -85,6 +94,7 @@ void MenuBox(
 		}
 		const auto saved = Save(session, {
 			.enabled = enabled->toggled(),
+			.premium = premium->toggled(),
 			.stars = parsedStars,
 			.nanoTon = parsedTon,
 			.usernames = *parsedUsernames,
@@ -104,22 +114,48 @@ void MenuBox(
 		field->submits() | rpl::on_next(submit, field->lifetime());
 	}
 
-	Ui::AddSkip(container);
-	Settings::AddButtonWithIcon(
-		container,
-		rpl::single(u"Подарить визуальный подарок"_q),
-		st::settingsButton,
-		{ &st::menuIconGiftPremium }
-	)->setClickedCallback([=] {
+	const auto addAction = [&](
+			const QString &title,
+			const style::icon &icon,
+			Fn<void()> callback) {
+		Settings::AddButtonWithIcon(
+			container,
+			rpl::single(title),
+			st::settingsButton,
+			{ &icon }
+		)->setClickedCallback(std::move(callback));
+	};
+	const auto sendBalance = [=](MessageKind kind) {
 		if (save()) {
+			const auto strong = controller;
 			box->closeBox();
-			ShowGiftRecipient(controller);
+			ChooseBalanceRecipient(strong, kind);
 		}
+	};
+	Ui::AddSkip(container);
+	addAction(u"Подарить подарок"_q, st::menuIconGiftPremium, [=] {
+		if (!save()) {
+			return;
+		} else if (!SendsVisually(session)) {
+			stars->showError();
+			controller->showToast(u"Чтобы дарить подарки, включи визуальные "
+				"данные и впиши звёзды."_q);
+			return;
+		}
+		const auto strong = controller;
+		box->closeBox();
+		Ui::ChooseStarGiftRecipient(strong);
+	});
+	addAction(u"Отправить звёзды"_q, st::menuIconStar, [=] {
+		sendBalance(MessageKind::Stars);
+	});
+	addAction(u"Отправить TON"_q, st::menuIconTon, [=] {
+		sendBalance(MessageKind::Ton);
 	});
 	Ui::AddSkip(container);
 	Ui::AddDividerText(container, rpl::single(
-		u"Баланс, юзернеймы и телефон меняются только на твоём экране. "
-		u"Пустое поле показывает настоящее значение."_q));
+		u"Баланс, Premium, юзернеймы и телефон меняются только на твоём "
+		"экране. Пустое поле показывает настоящее значение."_q));
 
 	box->setFocusCallback([=] { stars->setFocusFast(); });
 	box->addButton(tr::lng_settings_save(), submit);

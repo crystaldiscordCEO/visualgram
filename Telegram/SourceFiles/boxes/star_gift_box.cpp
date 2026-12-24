@@ -107,6 +107,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/top_background_gradient.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
+#include "visualmod/visualmod_gifts.h"
 #include "window/themes/window_theme.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
@@ -1624,6 +1625,8 @@ void AddBlock(
 				});
 			}
 		} else {
+			const auto visual = VisualMod::SendsVisually(&window->session());
+
 			// First, gather information about which gifts are available on resale
 			base::flat_set<uint64> resaleGiftIds;
 			if (price != kPriceTabCollectibles) {
@@ -1636,6 +1639,9 @@ void AddBlock(
 			}
 
 			const auto pred = [&](const GiftTypeStars &gift) {
+				if (visual && price != kPriceTabCollectibles) {
+					return gift.resale;
+				}
 				// Skip sold out gifts if they're available on resale
 				// (unless we're specifically viewing resale gifts)
 				if (price != kPriceTabCollectibles
@@ -4696,7 +4702,12 @@ void DefaultGiftHandler(
 	const auto peer = state->peer;
 	const auto unique = star ? star->info.unique : nullptr;
 	const auto premiumNeeded = star && star->info.requirePremium;
-	if (unique && star->resale) {
+	const auto visual = VisualMod::SendsVisually(&window->session())
+		&& !unique
+		&& (!star || !star->resale);
+	if (visual) {
+		send();
+	} else if (unique && star->resale) {
 		window->show(Box(
 			Settings::GlobalStarGiftBox,
 			window->uiShow(),
@@ -5050,6 +5061,8 @@ void SendGiftBox(
 	});
 
 	const auto session = &window->session();
+	const auto visual = VisualMod::SendsVisually(session);
+	const auto premium = std::get_if<GiftTypePremium>(&descriptor);
 
 	struct State {
 		rpl::variable<GiftSendDetails> details;
@@ -5057,6 +5070,7 @@ void SendGiftBox(
 		std::shared_ptr<Data::DocumentMedia> media;
 		rpl::variable<Data::GiftAuctionState> auction;
 		bool submitting = false;
+		bool onlyMe = false;
 	};
 	const auto state = box->lifetime().make_state<State>();
 	if (auctionState) {
@@ -5065,7 +5079,11 @@ void SendGiftBox(
 	state->details = GiftSendDetails{
 		.descriptor = descriptor,
 		.randomId = base::RandomValue<uint64>(),
-		.upgraded = disallowLimited && (costToUpgrade > 0) && !disallowUnique,
+		.upgraded = !visual
+			&& disallowLimited
+			&& (costToUpgrade > 0)
+			&& !disallowUnique,
+		.byStars = visual && premium && (premium->stars > 0),
 	};
 	state->messageAllowed = StarGiftMessageAllowedValue(peer);
 
@@ -5132,7 +5150,11 @@ void SendGiftBox(
 		text->setFocusFast();
 	});
 	if (stars) {
-		if (costToUpgrade > 0 && !peer->isSelf() && !disallowLimited && !disallowUnique) {
+		if (costToUpgrade > 0
+			&& !visual
+			&& !peer->isSelf()
+			&& !disallowLimited
+			&& !disallowUnique) {
 			const auto stargiftInfo = stars->info;
 			const auto showing = std::make_shared<bool>();
 			AddDivider(container);
@@ -5158,25 +5180,38 @@ void SendGiftBox(
 			AddDivider(container);
 		}
 		AddSkip(container);
-		container->add(
-			object_ptr<SettingsButton>(
-				container,
-				tr::lng_gift_send_anonymous(),
-				st::settingsButtonNoIcon)
-		)->toggleOn(rpl::single(peer->isSelf()))->toggledValue(
-		) | rpl::on_next([=](bool toggled) {
-			auto now = state->details.current();
-			now.anonymous = toggled;
-			state->details = std::move(now);
-		}, container->lifetime());
-		AddSkip(container);
+		if (!visual) {
+			container->add(
+				object_ptr<SettingsButton>(
+					container,
+					tr::lng_gift_send_anonymous(),
+					st::settingsButtonNoIcon)
+			)->toggleOn(rpl::single(peer->isSelf()))->toggledValue(
+			) | rpl::on_next([=](bool toggled) {
+				auto now = state->details.current();
+				now.anonymous = toggled;
+				state->details = std::move(now);
+			}, container->lifetime());
+			AddSkip(container);
+		} else if (peer->isUser()) {
+			container->add(
+				object_ptr<SettingsButton>(
+					container,
+					rpl::single(u"Показать только у меня"_q),
+					st::settingsButtonNoIcon)
+			)->toggleOn(rpl::single(false))->toggledValue(
+			) | rpl::on_next([=](bool toggled) {
+				state->onlyMe = toggled;
+			}, container->lifetime());
+			AddSkip(container);
+		}
 	}
 	v::match(descriptor, [&](const GiftTypePremium &data) {
 		AddDividerText(messageInner, tr::lng_gift_send_premium_about(
 			lt_user,
 			rpl::single(peer->shortName())));
 
-		if (const auto byStars = data.stars) {
+		if (const auto byStars = visual ? 0 : data.stars) {
 			const auto star = Ui::Text::IconEmoji(&st::starIconEmojiColored);
 			AddSkip(container);
 			container->add(
@@ -5221,7 +5256,9 @@ void SendGiftBox(
 			});
 		}
 	}, [&](const GiftTypeStars &) {
-		AddDividerText(container, peer->isSelf()
+		AddDividerText(container, visual
+			? rpl::single(VisualMod::SendGiftAbout(peer))
+			: peer->isSelf()
 			? tr::lng_gift_send_anonymous_self()
 			: peer->isBroadcast()
 			? tr::lng_gift_send_anonymous_about_channel()
@@ -5247,6 +5284,27 @@ void SendGiftBox(
 		auto details = state->details.current();
 		if (!state->messageAllowed.current()) {
 			details.text = {};
+		}
+		if (visual) {
+			const auto strongWindow = window;
+			const auto weak = base::make_weak(box);
+			const auto sent = VisualMod::SendGift(
+				window,
+				peer,
+				details.descriptor,
+				details.text.text,
+				state->onlyMe);
+			if (sent) {
+				ShowSentToast(strongWindow, details.descriptor, details);
+			}
+			if (!weak) {
+				return;
+			} else if (sent) {
+				weak->closeBox();
+			} else {
+				state->submitting = false;
+			}
+			return;
 		}
 		const auto stars = std::get_if<GiftTypeStars>(&details.descriptor);
 		if (stars && stars->info.auction()) {
@@ -5326,7 +5384,14 @@ void SendGiftBox(
 			AddSoldLeftSlider(button, *stars);
 		}
 	}
-	if (stars && stars->info.auction()) {
+	if (visual) {
+		SetButtonMarkedLabel(
+			button,
+			std::move(cost) | rpl::map(VisualMod::SendGiftButtonText),
+			session,
+			st::creditsBoxButtonLabel,
+			&st::giftBox.button.textFg);
+	} else if (stars && stars->info.auction()) {
 		SetAuctionButtonCountdownText(
 			button,
 			AuctionButtonCountdownType::Place,

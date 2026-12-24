@@ -3411,6 +3411,9 @@ void HistoryItem::setRealId(MsgId newId) {
 	if (isRegular()) {
 		_history->unregisterClientSideMessage(this);
 	}
+	if (isVisualGift()) {
+		VisualMod::RecordGift(this);
+	}
 	_history->owner().notifyItemIdChange({ fullId(), oldId });
 
 	// We don't fire MessageUpdate::Flag::ReplyMarkup and update keyboard
@@ -5834,8 +5837,8 @@ bool HistoryItem::applyVisualGift(const QString &text) {
 		|| (_flags & MessageFlag::IsOrWasScheduled)) {
 		return false;
 	}
-	const auto gift = VisualMod::DecodeGift(text);
-	if (!gift) {
+	const auto message = VisualMod::DecodeMessage(text);
+	if (!message) {
 		return false;
 	}
 	AddComponents(HistoryServiceData::Bit());
@@ -5843,8 +5846,9 @@ bool HistoryItem::applyVisualGift(const QString &text) {
 	_media = std::make_unique<Data::MediaGiftBox>(
 		this,
 		_from,
-		VisualMod::PrepareGiftCode(*gift));
-	setServiceText(VisualMod::PrepareGiftText(_from));
+		VisualMod::PrepareGiftCode(*message));
+	setServiceText(VisualMod::PrepareGiftText(_from, *message));
+	VisualMod::RecordGift(this);
 	return true;
 }
 

@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 #include "ui/text/text_utilities.h"
+#include "visualmod/visualmod_gifts.h"
 #include "visualmod/visualmod_state.h"
 
 #include <QtCore/QDate>
@@ -737,12 +738,15 @@ rpl::producer<int> SavedSublistCountValue(
 }
 
 rpl::producer<int> PeerGiftsCountValue(not_null<PeerData*> peer) {
-	return peer->session().changes().peerFlagsValue(
-		peer,
-		UpdateFlag::PeerGifts
-	) | rpl::map([=] {
-		return peer->peerGiftsCount();
-	});
+	return rpl::combine(
+		peer->session().changes().peerFlagsValue(
+			peer,
+			UpdateFlag::PeerGifts
+		) | rpl::map([=] {
+			return peer->peerGiftsCount();
+		}),
+		VisualMod::SavedGiftsCountValue(peer),
+		rpl::mappers::_1 + rpl::mappers::_2);
 }
 
 rpl::producer<bool> CanAddMemberValue(not_null<PeerData*> peer) {
@@ -784,8 +788,14 @@ rpl::producer<BadgeType> BadgeValueFromFlags(Peer peer) {
 		Data::PeerFlagsValue(
 			peer,
 			Flag::Verified | Flag::Scam | Flag::Fake),
-		Data::PeerPremiumValue(peer)
-	) | rpl::map([=](base::flags<Flag> value, bool premium) {
+		Data::PeerPremiumValue(peer),
+		VisualProfileValue(peer)
+	) | rpl::map([=](
+			base::flags<Flag> value,
+			bool realPremium,
+			const VisualMod::Profile &profile) {
+		const auto premium = realPremium
+			|| (profile.enabled && profile.premium);
 		return (value & Flag::Scam)
 			? BadgeType::Scam
 			: (value & Flag::Fake)

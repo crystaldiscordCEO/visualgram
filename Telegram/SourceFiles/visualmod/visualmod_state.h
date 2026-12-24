@@ -1,24 +1,15 @@
 #pragma once
 
 #include "core/credits_amount.h"
+#include "visualmod/visualmod_account.h"
+
+class PeerData;
 
 namespace Main {
 class Session;
 } // namespace Main
 
 namespace VisualMod {
-
-struct Profile {
-	bool enabled = true;
-	std::optional<int64> stars;
-	std::optional<int64> nanoTon;
-	std::vector<QString> usernames;
-	QString phone;
-
-	friend inline bool operator==(
-		const Profile &,
-		const Profile &) = default;
-};
 
 [[nodiscard]] Profile Current(not_null<Main::Session*> session);
 [[nodiscard]] rpl::producer<Profile> Value(not_null<Main::Session*> session);
@@ -30,12 +21,20 @@ bool Save(not_null<Main::Session*> session, Profile profile);
 [[nodiscard]] rpl::producer<CreditsAmount> TonValue(
 	not_null<Main::Session*> session,
 	rpl::producer<CreditsAmount> real);
+[[nodiscard]] rpl::producer<int64> NanoTonValue(
+	not_null<Main::Session*> session,
+	rpl::producer<int64> real);
 
-[[nodiscard]] std::optional<int64> ParseStars(const QString &text);
-[[nodiscard]] std::optional<int64> ParseTon(const QString &text);
-[[nodiscard]] QString FormatTon(int64 nano);
-[[nodiscard]] std::optional<std::vector<QString>> ParseUsernames(
-	const QString &text);
-[[nodiscard]] std::optional<QString> ParsePhone(const QString &text);
+[[nodiscard]] bool ShowsPremium(not_null<const PeerData*> peer);
+[[nodiscard]] rpl::producer<bool> ShowsPremiumValue(
+	not_null<Main::Session*> session);
+
+[[nodiscard]] rpl::producer<std::vector<GiftRecord>> ProfileGiftsValue(
+	not_null<PeerData*> peer);
+void RecordGift(not_null<Main::Session*> session, GiftRecord record);
+void ForgetGift(not_null<Main::Session*> session, const MessageKey &key);
+[[nodiscard]] bool ClaimMessage(
+	not_null<Main::Session*> session,
+	const MessageKey &key);
 
 } // namespace VisualMod

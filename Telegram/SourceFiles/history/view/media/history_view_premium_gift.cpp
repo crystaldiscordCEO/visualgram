@@ -163,7 +163,9 @@ TextWithEntities PremiumGift::author() {
 }
 
 TextWithEntities PremiumGift::subtitle() {
-	if (tonGift()) {
+	if (_data.visual) {
+		return _data.message;
+	} else if (tonGift()) {
 		return tr::lng_action_gift_got_ton(tr::now, tr::marked);
 	} else if (starGift()) {
 		const auto toChannel = _data.channel
@@ -277,7 +279,10 @@ TextWithEntities PremiumGift::subtitle() {
 }
 
 rpl::producer<QString> PremiumGift::button() {
-	return (starGift() && outgoingGift())
+	const auto visualBalance = _data.visual && (tonGift() || credits());
+	return (visualBalance && !outgoingGift())
+		? rpl::single(u"Получить"_q)
+		: (visualBalance || (starGift() && outgoingGift()))
 		? tr::lng_sticker_premium_view()
 		: creditsPrize()
 		? tr::lng_view_button_giftcode()
@@ -295,7 +300,9 @@ std::optional<Ui::Premium::MiniStarsType> PremiumGift::buttonMinistars() {
 }
 
 ClickHandlerPtr PremiumGift::createViewLink() {
-	if (tonGift()) {
+	if (_data.visual) {
+		return VisualMod::ViewGiftLink(_parent->data());
+	} else if (tonGift()) {
 		const auto lifetime = std::make_shared<rpl::lifetime>();
 		return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
 			const auto my = context.other.value<ClickHandlerContext>();
@@ -502,7 +509,7 @@ int PremiumGift::premiumMonths() const {
 void PremiumGift::ensureStickerCreated() const {
 	if (_sticker) {
 		return;
-	} else if (_data.visual && !_visualDocument) {
+	} else if (_data.visual && starGift() && !_visualDocument) {
 		if (!_visualRequested) {
 			_visualRequested = true;
 			VisualMod::GiftValue(
@@ -527,7 +534,7 @@ void PremiumGift::ensureStickerCreated() const {
 			}
 		}
 		return;
-	} else if (const auto document = _data.visual
+	} else if (const auto document = _visualDocument
 		? _visualDocument
 		: _data.document) {
 		const auto sticker = document->sticker();
@@ -562,13 +569,7 @@ ClickHandlerPtr OpenStarGiftLink(not_null<HistoryItem*> item) {
 	}
 	const auto data = *gift;
 	if (data.visual) {
-		return std::make_shared<LambdaClickHandler>([](ClickContext context) {
-			const auto my = context.other.value<ClickHandlerContext>();
-			if (const auto controller = my.sessionWindow.get()) {
-				controller->showToast(u"Это визуальный подарок из VisualGram. "
-					u"В Telegram его нет, обменять его на звёзды нельзя."_q);
-			}
-		});
+		return VisualMod::ViewGiftLink(item);
 	}
 	const auto itemId = item->fullId();
 	const auto upgradedMsgId = data.upgraded

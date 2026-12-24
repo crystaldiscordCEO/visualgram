@@ -80,6 +80,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
+#include "visualmod/visualmod_state.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
@@ -539,7 +540,12 @@ void BuildPremiumSection(SectionBuilder &builder) {
 	session->credits().tonLoad();
 	builder.addButton({
 		.id = u"main/currency"_q,
-		.title = tr::lng_settings_currency(),
+		.title = rpl::combine(
+			tr::lng_settings_currency(),
+			VisualMod::Value(session)
+		) | rpl::map([](QString title, const VisualMod::Profile &profile) {
+			return (profile.enabled && profile.nanoTon) ? u"TON"_q : title;
+		}),
 		.icon = { &st::menuIconTon },
 		.label = session->credits().tonBalanceValue(
 		) | rpl::map([](CreditsAmount c) {

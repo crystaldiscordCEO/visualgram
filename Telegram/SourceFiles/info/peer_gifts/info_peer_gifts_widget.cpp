@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/ui_utility.h"
+#include "visualmod/visualmod_gifts.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_credits.h" // giftBoxPadding
@@ -165,6 +166,7 @@ private:
 	struct Entry {
 		Data::SavedStarGift gift;
 		GiftDescriptor descriptor;
+		bool visual = false;
 	};
 	struct Entries {
 		std::vector<Entry> list;
@@ -216,6 +218,7 @@ private:
 	void loadCollections();
 	void loadMore();
 	void loaded(const MTPpayments_SavedStarGifts &result);
+	void placeVisualGifts();
 	void markInCollection(const Data::SavedStarGift &gift);
 	void refreshButtons();
 	void validateButtons();
@@ -269,6 +272,7 @@ private:
 	std::vector<Data::GiftCollection> _collections;
 
 	Entries _all;
+	std::vector<Data::SavedStarGift> _visualGifts;
 	std::map<int, Entries> _perCollection;
 	not_null<Entries*> _entries;
 	not_null<std::vector<Entry>*> _list;
@@ -361,6 +365,21 @@ InnerWidget::InnerWidget(
 
 	if (peer->canManageGifts()) {
 		subscribeToUpdates();
+	}
+
+	if (_addingToCollectionId) {
+		placeVisualGifts();
+	} else {
+		VisualMod::SavedGiftsValue(
+			_peer
+		) | rpl::on_next([=](std::vector<Data::SavedStarGift> &&gifts) {
+			_visualGifts = std::move(gifts);
+			placeVisualGifts();
+			if (_entries == &_all) {
+				cancelDragging();
+				refreshAbout();
+			}
+		}, lifetime());
 	}
 
 	for (const auto &entry : _all.list) {
@@ -767,6 +786,9 @@ void InnerWidget::loaded(const MTPpayments_SavedStarGifts &result) {
 			hasUnique = (parsed->info.unique != nullptr);
 		}
 	}
+	if (_entries == &_all) {
+		placeVisualGifts();
+	}
 	if (_entries->allLoaded) {
 		_entries->total = _entries->list.size();
 	}
@@ -776,6 +798,34 @@ void InnerWidget::loaded(const MTPpayments_SavedStarGifts &result) {
 	if (hasUnique) {
 		Ui::PreloadUniqueGiftResellPrices(&_peer->session());
 	}
+}
+
+void InnerWidget::placeVisualGifts() {
+	auto &list = _all.list;
+	list.erase(ranges::remove_if(list, &Entry::visual), end(list));
+	const auto filter = _all.filter.value_or(Filter());
+	auto entries = std::vector<Entry>();
+	for (const auto &gift : _visualGifts) {
+		const auto skip = !gift.info.limitedCount
+			? filter.skipUnlimited
+			: gift.info.starsToUpgrade
+			? filter.skipUpgradable
+			: filter.skipLimited;
+		if (!skip && !filter.skipSaved) {
+			entries.push_back({
+				.gift = gift,
+				.descriptor = DescriptorForGift(_peer, gift),
+				.visual = true,
+			});
+		}
+	}
+	const auto position = ranges::find_if(list, [](const Entry &entry) {
+		return !entry.gift.pinned;
+	});
+	list.insert(
+		position,
+		std::make_move_iterator(begin(entries)),
+		std::make_move_iterator(end(entries)));
 }
 
 void InnerWidget::markInCollection(const Data::SavedStarGift &gift) {
@@ -1218,6 +1268,16 @@ void InnerWidget::showMenuFor(not_null<GiftButton*> button, QPoint point) {
 	}();
 	if (index < 0) {
 		return;
+	} else if ((*_list)[index].visual) {
+		_menu = base::make_unique_q<Ui::PopupMenu>(
+			this,
+			st::popupMenuWithIcons);
+		VisualMod::FillSavedGiftMenu(
+			_menu.get(),
+			_peer,
+			(*_list)[index].gift);
+		_menu->popup(point);
+		return;
 	}
 
 	auto entry = ::Settings::SavedStarGiftEntry(
@@ -1299,6 +1359,10 @@ void InnerWidget::showGift(int index) {
 				!selected,
 				GiftSelectionMode::Check);
 		}
+		return;
+	}
+	if ((*_list)[index].visual) {
+		VisualMod::ShowSavedGift(_window, _peer, (*_list)[index].gift);
 		return;
 	}
 	::Settings::ShowSavedStarGiftBox(

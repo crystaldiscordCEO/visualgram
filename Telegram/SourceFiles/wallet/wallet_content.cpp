@@ -135,6 +135,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_unlock.h"
 #include "wallet/wallet_user_addresses.h"
 #include "wallet/wallet_window_transition.h"
+#include "visualmod/visualmod_state.h"
 #include "window/themes/window_theme.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -13844,7 +13845,9 @@ void SetupCardBalance(
 	};
 	auto amount = balanceNano
 		? std::move(balanceNano)
-		: session->wallet().balanceNanoValue();
+		: VisualMod::NanoTonValue(
+			session,
+			session->wallet().balanceNanoValue());
 	if (fiat) {
 		rpl::combine(
 			std::move(amount),
@@ -14888,6 +14891,14 @@ void Content::setupPinned() {
 	return result;
 }
 
+[[nodiscard]] rpl::producer<CreditsAmount> RealEarningsValue(
+		not_null<Main::Session*> session) {
+	return session->credits().tonBalanceValue(
+	) | rpl::map([=] {
+		return session->credits().tonBalance();
+	});
+}
+
 } // namespace
 
 void AddIslandRowLabel(
@@ -14977,7 +14988,8 @@ void Content::setupEarningsEntry(not_null<InfoIsland*> island) {
 		button,
 		tr::lng_wallet_earnings_existing(
 			lt_amount,
-			session->credits().tonBalanceValue(
+			RealEarningsValue(
+				session
 			) | rpl::map([=](CreditsAmount value) {
 				return IslandAmount(mark, value);
 			}),
@@ -14992,7 +15004,8 @@ void Content::setupEarningsEntry(not_null<InfoIsland*> island) {
 	});
 
 	session->credits().tonLoad();
-	wrap->toggleOn(session->credits().tonBalanceValue(
+	wrap->toggleOn(RealEarningsValue(
+		session
 	) | rpl::map([](CreditsAmount value) {
 		return !value.empty();
 	}), anim::type::normal);

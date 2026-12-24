@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_options.h"
 #include "ui/painter.h"
 #include "ui/unread_badge.h"
+#include "visualmod/visualmod_state.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -2650,7 +2651,7 @@ void Message::paintFromName(
 				p,
 				statusContext,
 				delegate()->elementEmojiRepaint(this, p));
-		} else if (from && from->isPremium()) {
+		} else if (from && VisualMod::ShowsPremium(from)) {
 			st::dialogsPremiumIcon.icon.paint(p, x, y, width(), color);
 		}
 	}
@@ -5638,7 +5639,7 @@ void Message::validateFromNameText(PeerData *from) const {
 			from->name(),
 			Ui::NameTextOptions());
 	}
-	if (from->isPremium()
+	if (VisualMod::ShowsPremium(from)
 		|| (from->isChannel()
 			&& from->emojiStatusId()
 			&& from != history()->peer)) {

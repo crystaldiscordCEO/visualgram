@@ -2,50 +2,58 @@
 
 #include "api/api_common.h"
 #include "apiwrap.h"
-#include "boxes/star_gift_box.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "core/click_handler_types.h"
+#include "data/data_chat_participant_status.h"
+#include "data/data_credits.h"
 #include "data/data_document.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
+#include "data/data_star_gift.h"
 #include "data/data_thread.h"
 #include "data/data_user.h"
 #include "history/history.h"
-#include "history/history_item_helpers.h"
+#include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
+#include "info/peer_gifts/info_peer_gifts_widget.h"
+#include "info/info_memento.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "settings/settings_credits_graphics.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/vertical_layout.h"
+#include "ui/widgets/popup_menu.h"
+#include "visualmod/visualmod_format.h"
 #include "visualmod/visualmod_state.h"
+#include "window/window_controller.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
-#include "styles/style_boxes.h"
+#include "styles/style_credits.h"
 #include "styles/style_layers.h"
-
-#include <QtCore/QRegularExpression>
+#include "styles/style_menu_icons.h"
+#include "styles/style_widgets.h"
 
 namespace VisualMod {
 namespace {
 
 using Info::PeerGifts::GiftDescriptor;
+using Info::PeerGifts::GiftTypePremium;
 using Info::PeerGifts::GiftTypeStars;
 
-constexpr auto kCommentLimit = 200;
+constexpr auto kDaysInMonth = 30;
 
 struct Catalog {
 	rpl::variable<std::vector<GiftTypeStars>> list;
 	rpl::lifetime loading;
 	bool requested = false;
 };
-
-[[nodiscard]] QString Header() {
-	return u"🎁 Визуальный подарок из мода VisualGram"_q;
-}
 
 [[nodiscard]] not_null<Catalog*> CatalogFor(
 		not_null<Main::Session*> session) {
@@ -74,171 +82,348 @@ struct Catalog {
 	return result;
 }
 
-[[nodiscard]] bool SpendStars(
+[[nodiscard]] std::optional<Data::StarGift> FindGift(
+		const std::vector<GiftTypeStars> &list,
+		uint64 giftId) {
+	const auto i = ranges::find_if(list, [&](const GiftTypeStars &gift) {
+		return !gift.resale && (gift.info.id == giftId);
+	});
+	return (i != end(list)) ? std::make_optional(i->info) : std::nullopt;
+}
+
+[[nodiscard]] QString DefaultNote(MessageKind kind) {
+	switch (kind) {
+	case MessageKind::Gift:
+		return u"Его видят только пользователи VisualGram."_q;
+	case MessageKind::Stars:
+		return u"Визуальные звёзды из VisualGram, купить на них ничего нельзя."_q;
+	case MessageKind::Ton:
+		return u"Визуальные TON из VisualGram, вывести их нельзя."_q;
+	case MessageKind::Premium:
+		return u"Визуальная подписка из VisualGram, функции она не открывает."_q;
+	}
+	Unexpected("Kind in VisualMod::DefaultNote.");
+}
+
+[[nodiscard]] Data::SavedStarGift PrepareSavedGift(
+		not_null<PeerData*> owner,
+		const GiftRecord &record,
+		const Data::StarGift &info) {
+	const auto self = owner->session().userPeerId();
+	return {
+		.info = info,
+		.manageId = Data::SavedStarGiftId::User(MsgId(record.key.message)),
+		.message = { record.comment },
+		.fromId = record.out ? self : PeerId(record.key.peer),
+		.date = record.date,
+	};
+}
+
+[[nodiscard]] MessageKey SavedGiftKey(
+		not_null<PeerData*> owner,
+		const Data::SavedStarGift &gift) {
+	return {
+		.peer = (owner->isSelf() ? gift.fromId : owner->id).value,
+		.message = gift.manageId.userMessageId().bare,
+	};
+}
+
+[[nodiscard]] std::optional<GiftRecord> RecordFromItem(
+		not_null<HistoryItem*> item) {
+	const auto media = item->media();
+	const auto gift = media ? media->gift() : nullptr;
+	if (!gift || !gift->visual || gift->type != Data::GiftType::StarGift) {
+		return std::nullopt;
+	}
+	const auto &text = gift->message.text;
+	return GiftRecord{
+		.key = {
+			.peer = item->history()->peer->id.value,
+			.message = item->id.bare,
+		},
+		.gift = gift->stargiftId,
+		.date = item->date(),
+		.comment = (text == DefaultNote(MessageKind::Gift))
+			? QString()
+			: text,
+		.out = item->out(),
+	};
+}
+
+[[nodiscard]] QString SendProblem(not_null<UserData*> user) {
+	return (user->starsPerMessageChecked() > 0)
+		? u"Сообщения этому человеку стоят настоящих звёзд, "
+			"поэтому мод ничего не отправил."_q
+		: !Data::CanSendTexts(user)
+		? u"Этому человеку сейчас нельзя написать."_q
+		: QString();
+}
+
+void SendMessage(not_null<UserData*> user, const Message &message) {
+	const auto session = &user->session();
+	auto action = Api::SendAction(session->data().history(user));
+	action.clearDraft = false;
+	auto data = Api::MessageToSend(action);
+	data.textWithTags = { EncodeMessage(message) };
+	data.webPage.removed = true;
+	session->api().sendMessage(std::move(data));
+}
+
+[[nodiscard]] QString FormatBalance(MessageKind kind, int64 value) {
+	return (kind == MessageKind::Stars)
+		? Lang::FormatCountDecimal(value)
+		: FormatTon(value);
+}
+
+[[nodiscard]] std::optional<int64> &BalanceOf(
+		Profile &profile,
+		MessageKind kind) {
+	return (kind == MessageKind::Stars) ? profile.stars : profile.nanoTon;
+}
+
+[[nodiscard]] bool SpendBalance(
 		not_null<Main::Session*> session,
-		int64 price) {
+		MessageKind kind,
+		int64 amount) {
 	auto profile = Current(session);
-	if (!profile.enabled || !profile.stars) {
-		return true;
-	} else if (*profile.stars < price) {
+	if (!Spend(BalanceOf(profile, kind), amount)) {
 		return false;
 	}
-	*profile.stars -= price;
 	Save(session, std::move(profile));
 	return true;
 }
 
-bool SendGift(
+void ClaimBalance(
 		not_null<Window::SessionController*> controller,
-		not_null<UserData*> user,
-		const Data::StarGift &gift,
-		const QString &comment) {
+		const MessageKey &key,
+		MessageKind kind,
+		int64 amount) {
 	const auto session = &controller->session();
-	if (user->starsPerMessageChecked() > 0) {
+	auto profile = Current(session);
+	if (!profile.enabled) {
 		controller->showToast(
-			u"Сообщения этому человеку стоят настоящих звёзд, подарок не отправлен."_q);
-		return false;
-	} else if (!SpendStars(session, gift.stars)) {
-		controller->showToast(
-			u"Не хватает визуальных звёзд. Добавь их в меню мода."_q);
-		return false;
+			u"Сначала включи визуальные данные в меню Ctrl+Alt+K."_q);
+		return;
+	} else if (!ClaimMessage(session, key)) {
+		controller->showToast(u"Это уже на твоём визуальном балансе."_q);
+		return;
 	}
-	auto action = Api::SendAction(session->data().history(user));
-	action.clearDraft = false;
-	auto message = Api::MessageToSend(action);
-	message.textWithTags = { EncodeGift({
-		.giftId = gift.id,
-		.comment = comment,
-	}) };
-	message.webPage.removed = true;
-	session->api().sendMessage(std::move(message));
-	return true;
+	const auto limit = (kind == MessageKind::Stars)
+		? kMaxStars
+		: (kMaxTon * kNanoInOne);
+	auto &balance = BalanceOf(profile, kind);
+	balance = std::min(balance.value_or(0) + amount, limit);
+	const auto text = FormatBalance(kind, *balance);
+	Save(session, std::move(profile));
+	controller->showToast(u"Добавлено. На визуальном балансе: %1."_q.arg(text));
 }
 
-void ConfirmGiftBox(
+void ViewGift(
+		not_null<Window::SessionController*> controller,
+		not_null<HistoryItem*> item) {
+	const auto media = item->media();
+	const auto gift = media ? media->gift() : nullptr;
+	if (!gift || !gift->visual) {
+		return;
+	}
+	const auto key = MessageKey{
+		.peer = item->history()->peer->id.value,
+		.message = item->id.bare,
+	};
+	switch (gift->type) {
+	case Data::GiftType::StarGift: {
+		const auto record = RecordFromItem(item);
+		const auto info = FindGift(
+			CatalogFor(&controller->session())->list.current(),
+			gift->stargiftId);
+		if (!record || !info) {
+			controller->showToast(u"Подарок ещё загружается."_q);
+			return;
+		}
+		const auto owner = record->out
+			? item->history()->peer
+			: controller->session().user();
+		ShowSavedGift(controller, owner, PrepareSavedGift(owner, *record, *info));
+	} break;
+	case Data::GiftType::Credits:
+	case Data::GiftType::Ton: {
+		const auto kind = (gift->type == Data::GiftType::Credits)
+			? MessageKind::Stars
+			: MessageKind::Ton;
+		if (item->out()) {
+			controller->showToast(DefaultNote(kind));
+		} else {
+			ClaimBalance(controller, key, kind, gift->count);
+		}
+	} break;
+	default:
+		controller->showToast(DefaultNote(MessageKind::Premium));
+		break;
+	}
+}
+
+void OpenAfterSending(
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> peer,
+		bool messageSent) {
+	controller->window().hideSettingsAndLayer();
+	if (messageSent) {
+		controller->showPeerHistory(peer);
+	} else {
+		controller->showSection(Info::PeerGifts::Make(peer));
+	}
+}
+
+void SendBalanceBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller,
 		not_null<UserData*> user,
-		Data::StarGift gift,
-		Fn<void()> sent) {
-	box->setTitle(rpl::single(u"Визуальный подарок"_q));
+		MessageKind kind) {
+	const auto session = &controller->session();
+	const auto stars = (kind == MessageKind::Stars);
+
+	box->setTitle(rpl::single(stars
+		? u"Отправить звёзды"_q
+		: u"Отправить TON"_q));
 	box->addRow(object_ptr<Ui::FlatLabel>(
 		box,
-		rpl::single(u"Получатель: %1. Цена: %2 визуальных звёзд. "
-			u"Настоящие звёзды не тратятся."_q.arg(
+		Value(session) | rpl::map([=](Profile profile) {
+			const auto balance = BalanceOf(profile, kind);
+			return u"Получатель: %1\nНа визуальном балансе: %2"_q.arg(
 				user->name(),
-				QString::number(gift.stars))),
+				balance ? FormatBalance(kind, *balance) : u"не задан"_q);
+		}),
 		st::boxLabel));
-	const auto field = box->addRow(object_ptr<Ui::InputField>(
+	const auto amount = box->addRow(object_ptr<Ui::InputField>(
+		box,
+		st::defaultInputField,
+		rpl::single(stars ? u"Сколько звёзд"_q : u"Сколько TON"_q)));
+	const auto comment = box->addRow(object_ptr<Ui::InputField>(
 		box,
 		st::defaultInputField,
 		rpl::single(u"Комментарий"_q)));
-	field->setMaxLength(kCommentLimit);
-	box->setFocusCallback([=] { field->setFocusFast(); });
-	const auto submit = [=] {
-		const auto comment = field->getLastText().trimmed();
-		if (SendGift(controller, user, gift, comment)) {
-			box->closeBox();
-			sent();
-		}
-	};
-	field->submits() | rpl::on_next(submit, field->lifetime());
-	box->addButton(rpl::single(u"Подарить"_q), submit);
-	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-}
+	comment->setMaxLength(kCommentLimit);
+	box->addRow(object_ptr<Ui::FlatLabel>(
+		box,
+		rpl::single(u"Настоящие деньги не тратятся. Карточку увидят в "
+			"VisualGram, в обычном Telegram придёт текст."_q),
+		st::boxDividerLabel));
 
-void ChooseGiftBox(
-		not_null<Ui::GenericBox*> box,
-		not_null<Window::SessionController*> controller,
-		not_null<UserData*> user) {
-	box->setWidth(st::boxWideWidth);
-	box->setTitle(rpl::single(u"Подарок для %1"_q.arg(user->shortName())));
-	auto gifts = CatalogFor(&controller->session())->list.value(
-	) | rpl::map([](const std::vector<GiftTypeStars> &list) {
-		auto result = Ui::GiftsDescriptor();
-		for (const auto &gift : list) {
-			if (!gift.resale && !gift.info.unique) {
-				result.list.push_back(gift);
-			}
+	const auto submit = [=] {
+		const auto text = amount->getLastText();
+		const auto parsed = stars ? ParseStars(text) : ParseTon(text);
+		if (!parsed || !*parsed || (stars && *parsed > kMaxStarsInMessage)) {
+			amount->showError();
+			return;
 		}
-		return result;
-	});
-	const auto close = crl::guard(box, [=] { box->closeBox(); });
-	const auto open = [=](const GiftDescriptor &descriptor) {
-		if (const auto gift = std::get_if<GiftTypeStars>(&descriptor)) {
-			const auto peer = user->session().data().history(user);
-			controller->show(Box(
-				ConfirmGiftBox,
-				controller,
-				user,
-				gift->info,
-				[=] {
-					close();
-					controller->showPeerHistory(peer);
-				}));
+		const auto problem = SendProblem(user);
+		if (!problem.isEmpty()) {
+			controller->showToast(problem);
+			return;
+		} else if (!SpendBalance(session, kind, *parsed)) {
+			amount->showError();
+			controller->showToast(u"На визуальном балансе столько нет."_q);
+			return;
 		}
+		SendMessage(user, {
+			.kind = kind,
+			.value = uint64(*parsed),
+			.comment = comment->getLastText(),
+		});
+		OpenAfterSending(controller, user, true);
 	};
-	box->verticalLayout()->add(Ui::MakeGiftsList({
-		.window = controller,
-		.peer = user,
-		.gifts = std::move(gifts),
-		.handler = open,
-	}));
-	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	amount->submits() | rpl::on_next([=] {
+		comment->setFocus();
+	}, amount->lifetime());
+	comment->submits() | rpl::on_next(submit, comment->lifetime());
+	box->setFocusCallback([=] { amount->setFocusFast(); });
+	box->addButton(tr::lng_send_button(), submit);
+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 }
 
 } // namespace
 
-QString EncodeGift(const GiftMessage &gift) {
-	auto result = Header()
-		+ u"\nvg-gift:"_q
-		+ QString::number(gift.giftId);
-	if (!gift.comment.isEmpty()) {
-		result += '\n' + gift.comment;
+bool SendsVisually(not_null<Main::Session*> session) {
+	const auto profile = Current(session);
+	return profile.enabled && profile.stars;
+}
+
+Data::GiftCode PrepareGiftCode(const Message &message) {
+	auto result = Data::GiftCode{
+		.message = { message.comment.isEmpty()
+			? DefaultNote(message.kind)
+			: message.comment },
+		.visual = true,
+	};
+	switch (message.kind) {
+	case MessageKind::Gift:
+		result.type = Data::GiftType::StarGift;
+		result.stargiftId = message.value;
+		break;
+	case MessageKind::Stars:
+		result.type = Data::GiftType::Credits;
+		result.count = int64(message.value);
+		break;
+	case MessageKind::Ton:
+		result.type = Data::GiftType::Ton;
+		result.count = int64(message.value);
+		break;
+	case MessageKind::Premium:
+		result.type = Data::GiftType::Premium;
+		result.count = int64(message.value) * kDaysInMonth;
+		break;
 	}
 	return result;
 }
 
-std::optional<GiftMessage> DecodeGift(const QString &text) {
-	static const auto Expression = QRegularExpression(
-		u"^\\nvg-gift:(\\d{1,20})(?:\\n(.*))?$"_q,
-		QRegularExpression::DotMatchesEverythingOption);
-	const auto header = Header();
-	if (!text.startsWith(header)) {
-		return std::nullopt;
-	}
-	const auto match = Expression.match(text.mid(header.size()));
-	const auto giftId = match.captured(1).toULongLong();
-	if (!match.hasMatch() || !giftId) {
-		return std::nullopt;
-	}
-	return GiftMessage{
-		.giftId = giftId,
-		.comment = match.captured(2).trimmed().left(kCommentLimit),
-	};
-}
-
-Data::GiftCode PrepareGiftCode(const GiftMessage &gift) {
-	return Data::GiftCode{
-		.stargiftId = gift.giftId,
-		.message = { gift.comment.isEmpty()
-			? u"Его видят только пользователи VisualGram."_q
-			: gift.comment },
-		.type = Data::GiftType::StarGift,
-		.visual = true,
-	};
-}
-
-PreparedServiceText PrepareGiftText(not_null<PeerData*> from) {
+PreparedServiceText PrepareGiftText(
+		not_null<PeerData*> from,
+		const Message &message) {
+	const auto what = [&] {
+		switch (message.kind) {
+		case MessageKind::Gift:
+			return u"визуальный подарок"_q;
+		case MessageKind::Stars:
+		case MessageKind::Ton:
+			return (message.kind == MessageKind::Stars
+				? u"визуальные звёзды: %1"_q
+				: u"визуальные TON: %1"_q).arg(
+					FormatBalance(message.kind, int64(message.value)));
+		case MessageKind::Premium:
+			return u"визуальный Telegram Premium"_q;
+		}
+		Unexpected("Kind in VisualMod::PrepareGiftText.");
+	}();
 	auto result = PreparedServiceText();
 	if (from->isSelf()) {
-		result.text = { u"Вы отправили визуальный подарок"_q };
+		result.text = { u"Вы отправили "_q + what };
 	} else {
 		result.links.push_back(from->createOpenLink());
 		result.text = tr::link(from->shortName(), 1).append(
-			u" дарит вам визуальный подарок"_q);
+			u" отправляет вам "_q + what);
 	}
 	return result;
+}
+
+ClickHandlerPtr ViewGiftLink(not_null<HistoryItem*> item) {
+	const auto itemId = item->fullId();
+	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
+		const auto my = context.other.value<ClickHandlerContext>();
+		if (const auto controller = my.sessionWindow.get()) {
+			auto &owner = controller->session().data();
+			if (const auto item = owner.message(itemId)) {
+				ViewGift(controller, item);
+			}
+		}
+	});
+}
+
+void RecordGift(not_null<HistoryItem*> item) {
+	if (!item->isRegular()) {
+		return;
+	} else if (auto record = RecordFromItem(item)) {
+		RecordGift(&item->history()->session(), std::move(*record));
+	}
 }
 
 rpl::producer<Data::StarGift> GiftValue(
@@ -246,12 +431,7 @@ rpl::producer<Data::StarGift> GiftValue(
 		uint64 giftId) {
 	return CatalogFor(session)->list.value(
 	) | rpl::map([=](const std::vector<GiftTypeStars> &list) {
-		const auto i = ranges::find_if(list, [&](const GiftTypeStars &gift) {
-			return !gift.resale && (gift.info.id == giftId);
-		});
-		return (i != end(list))
-			? std::make_optional(i->info)
-			: std::nullopt;
+		return FindGift(list, giftId);
 	}) | rpl::filter([](const std::optional<Data::StarGift> &gift) {
 		return gift.has_value();
 	}) | rpl::map([](const std::optional<Data::StarGift> &gift) {
@@ -259,7 +439,142 @@ rpl::producer<Data::StarGift> GiftValue(
 	}) | rpl::take(1);
 }
 
-void ShowGiftRecipient(not_null<Window::SessionController*> controller) {
+rpl::producer<std::vector<Data::SavedStarGift>> SavedGiftsValue(
+		not_null<PeerData*> peer) {
+	using Records = std::vector<GiftRecord>;
+	using Gifts = std::vector<Data::SavedStarGift>;
+	return ProfileGiftsValue(
+		peer
+	) | rpl::map([=](const Records &records) -> rpl::producer<Gifts> {
+		if (records.empty()) {
+			return rpl::single(Gifts());
+		}
+		return CatalogFor(&peer->session())->list.value(
+		) | rpl::map([=](const std::vector<GiftTypeStars> &list) {
+			auto result = Gifts();
+			for (const auto &record : records) {
+				if (const auto info = FindGift(list, record.gift)) {
+					result.push_back(PrepareSavedGift(peer, record, *info));
+				}
+			}
+			return result;
+		});
+	}) | rpl::flatten_latest();
+}
+
+rpl::producer<int> SavedGiftsCountValue(not_null<PeerData*> peer) {
+	return SavedGiftsValue(
+		peer
+	) | rpl::map([](const std::vector<Data::SavedStarGift> &gifts) {
+		return int(gifts.size());
+	}) | rpl::distinct_until_changed();
+}
+
+void ShowSavedGift(
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> owner,
+		const Data::SavedStarGift &gift) {
+	const auto key = SavedGiftKey(owner, gift);
+	auto entry = Settings::SavedStarGiftEntry(owner, gift);
+	entry.bareMsgId = 0;
+	entry.in = false;
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		Settings::ReceiptCreditsBox(
+			box,
+			controller,
+			entry,
+			Data::SubscriptionEntry());
+		auto note = tr::marked(
+			u"Это визуальный подарок, он показан только в VisualGram. "_q);
+		note.append(tr::link(u"Убрать из профиля"_q));
+		const auto label = box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				rpl::single(std::move(note)),
+				st::creditsBoxAboutDivider),
+			style::al_top);
+		label->setClickHandlerFilter([=](const auto &...) {
+			ForgetGift(&owner->session(), key);
+			box->closeBox();
+			return false;
+		});
+	}));
+}
+
+void FillSavedGiftMenu(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<PeerData*> owner,
+		const Data::SavedStarGift &gift) {
+	const auto key = SavedGiftKey(owner, gift);
+	menu->addAction(u"Убрать из профиля"_q, [=] {
+		ForgetGift(&owner->session(), key);
+	}, &st::menuIconDelete);
+}
+
+TextWithEntities SendGiftButtonText(TextWithEntities cost) {
+	return tr::marked(u"Подарить визуально за "_q).append(std::move(cost));
+}
+
+QString SendGiftAbout(not_null<PeerData*> peer) {
+	return peer->isUser()
+		? (u"Настоящие звёзды не тратятся. %1 получит сообщение, которое "
+			"VisualGram покажет как подарок. Если включить «Показать только "
+			"у меня», сообщения не будет."_q.arg(peer->shortName()))
+		: (u"Настоящие звёзды не тратятся. Подарок появится в профиле "
+			"только на твоём экране."_q);
+}
+
+bool SendGift(
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> peer,
+		const GiftDescriptor &descriptor,
+		const QString &comment,
+		bool onlyMe) {
+	const auto session = &controller->session();
+	const auto stars = std::get_if<GiftTypeStars>(&descriptor);
+	const auto premium = std::get_if<GiftTypePremium>(&descriptor);
+	const auto price = stars ? stars->info.stars : int64(premium->stars);
+	const auto user = onlyMe ? nullptr : peer->asUser();
+	const auto problem = user ? SendProblem(user) : QString();
+	if (!problem.isEmpty()) {
+		controller->showToast(problem);
+		return false;
+	} else if (!SpendBalance(session, MessageKind::Stars, price)) {
+		controller->showToast(
+			u"Не хватает визуальных звёзд. Добавь их в меню Ctrl+Alt+K."_q);
+		return false;
+	} else if (user) {
+		SendMessage(user, {
+			.kind = stars ? MessageKind::Gift : MessageKind::Premium,
+			.value = stars ? stars->info.id : uint64(premium->months),
+			.comment = comment,
+		});
+	} else if (stars) {
+		RecordGift(session, {
+			.key = {
+				.peer = peer->id.value,
+				.message = -int64(base::RandomValue<uint32>()) - 1,
+			},
+			.gift = stars->info.id,
+			.date = base::unixtime::now(),
+			.comment = comment.trimmed(),
+			.out = true,
+		});
+	}
+	OpenAfterSending(controller, peer, user != nullptr);
+	return true;
+}
+
+void ShowSendBalance(
+		not_null<Window::SessionController*> controller,
+		not_null<UserData*> user,
+		MessageKind kind) {
+	controller->show(Box(SendBalanceBox, controller, user, kind));
+}
+
+void ChooseBalanceRecipient(
+		not_null<Window::SessionController*> controller,
+		MessageKind kind) {
 	const auto weak = base::make_weak(controller);
 	const auto chosen = [=](not_null<Data::Thread*> thread) {
 		const auto strong = weak.get();
@@ -270,13 +585,13 @@ void ShowGiftRecipient(not_null<Window::SessionController*> controller) {
 			strong->showToast(u"Выбери человека, а не бота или группу."_q);
 			return false;
 		}
-		strong->show(Box(ChooseGiftBox, strong, user));
+		ShowSendBalance(strong, user, kind);
 		return true;
 	};
 	Window::ShowChooseRecipientBox(
 		controller,
 		chosen,
-		rpl::single(u"Кому подарить"_q),
+		rpl::single(u"Кому отправить"_q),
 		nullptr,
 		InlineBots::PeerType::User);
 }

@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/new_badges.h"
 #include "ui/power_saving.h"
 #include "ui/vertical_list.h"
+#include "visualmod/visualmod_state.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "window/window_session_controller_link_info.h"
@@ -1124,7 +1125,7 @@ void SetupSubscriptionOptions(
 		return;
 	}
 	auto toggleOn = rpl::combine(
-		Data::AmPremiumValue(&controller->session()),
+		VisualMod::ShowsPremiumValue(&controller->session()),
 		apiPremium->statusTextValue(
 		) | rpl::map([=] {
 			return apiPremium->subscriptionOptions().size() < 2;
@@ -1327,7 +1328,7 @@ base::weak_qptr<Ui::RpWidget> Premium::createPinnedToTop(
 	auto title = controller()->session().premium()
 		? tr::lng_premium_summary_title()
 		: rpl::conditional(
-			Data::AmPremiumValue(&controller()->session()),
+			VisualMod::ShowsPremiumValue(&controller()->session()),
 			tr::lng_premium_summary_title_subscribed(),
 			tr::lng_premium_summary_title());
 	auto about = [&]() -> rpl::producer<TextWithEntities> {
@@ -1353,7 +1354,11 @@ base::weak_qptr<Ui::RpWidget> Premium::createPinnedToTop(
 		return rpl::conditional(
 			Data::AmPremiumValue(&controller()->session()),
 			controller()->session().api().premium().statusTextValue(),
-			tr::lng_premium_summary_top_about(tr::rich));
+			rpl::conditional(
+				VisualMod::ShowsPremiumValue(&controller()->session()),
+				rpl::single(tr::marked(u"Визуальный Premium виден только на "
+					"твоём экране, платные функции он не открывает."_q)),
+				tr::lng_premium_summary_top_about(tr::rich)));
 	}();
 
 	const auto emojiStatusData = Ref::EmojiStatus::Parse(_state->ref);
@@ -2067,7 +2072,7 @@ void SetupPinnedSubscribeButton(
 
 	rpl::combine(
 		button->heightValue(),
-		Data::AmPremiumValue(session),
+		VisualMod::ShowsPremiumValue(session),
 		session->premiumPossibleValue()
 	) | rpl::on_next([=](
 			int buttonHeight,

@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/unread_badge_paint.h"
+#include "visualmod/visualmod_state.h"
 
 #include "styles/style_dialogs.h"
 
@@ -295,7 +296,7 @@ int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 		&& !peer->hideEmojiStatus();
 	const auto premiumStar = premiumMark
 		&& !emojiStatus
-		&& peer->isPremium();
+		&& VisualMod::ShowsPremium(peer);
 
 	const auto paintVerify = verifyCheck
 		&& (descriptor.prioritizeVerification

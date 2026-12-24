@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
+#include "visualmod/visualmod_gifts.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -239,6 +240,14 @@ void ShowGiftCreditsBox(
 	auto listController = std::make_unique<Controller>(
 		&controller->session(),
 		[=](not_null<PeerData*> peer) {
+			const auto user = peer->asUser();
+			if (user && VisualMod::SendsVisually(&peer->session())) {
+				VisualMod::ShowSendBalance(
+					controller,
+					user,
+					VisualMod::MessageKind::Stars);
+				return;
+			}
 			show->showBox(Box(GiftCreditsBox, peer, gifted));
 		});
 	show->showBox(

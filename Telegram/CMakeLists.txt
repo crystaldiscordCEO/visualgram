@@ -83,6 +83,7 @@ include(cmake/test_iv_editor_table_grid.cmake)
 include(cmake/test_mtproto_aes.cmake)
 include(cmake/test_speech_model_rules.cmake)
 include(cmake/test_text_contracts.cmake)
+include(cmake/test_visualmod.cmake)
 include(cmake/test_wallet_card_tint.cmake)
 include(cmake/test_wallet_phrase_shares.cmake)
 
@@ -2880,11 +2881,17 @@ PRIVATE
     window/section_memento.h
     window/section_widget.cpp
     window/section_widget.h
+    visualmod/visualmod_account.cpp
+    visualmod/visualmod_account.h
     visualmod/visualmod_api.cpp
     visualmod/visualmod_box.cpp
     visualmod/visualmod_box.h
+    visualmod/visualmod_format.cpp
+    visualmod/visualmod_format.h
     visualmod/visualmod_gifts.cpp
     visualmod/visualmod_gifts.h
+    visualmod/visualmod_message.cpp
+    visualmod/visualmod_message.h
     visualmod/visualmod_state.cpp
     visualmod/visualmod_state.h
     window/window_adaptive.cpp
