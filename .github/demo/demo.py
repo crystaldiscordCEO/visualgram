@@ -85,7 +85,7 @@ for index, id in enumerate(STICKERS):
 
 SETTINGS = ('peerNotifySettings', {})
 STATE = dict(pts=1, message=100)
-MESSAGES = {FRIEND: [], OTHER: []}
+MESSAGES = {ME: [], FRIEND: [], OTHER: []}
 
 
 def peer(id):
@@ -109,7 +109,7 @@ message(OTHER, 'Как дела?', False)
 
 
 def dialog(chat):
-    last = MESSAGES[chat][-1][1]['id']
+    last = MESSAGES[chat][-1][1]['id'] if MESSAGES[chat] else 0
     return 'dialog', dict(
         peer=peer(chat), top_message=last, read_inbox_max_id=last, read_outbox_max_id=last,
         unread_count=0, unread_mentions_count=0, unread_reactions_count=0, unread_poll_votes_count=0,
@@ -123,7 +123,7 @@ def state():
 def dialogs(chats):
     return dict(
         dialogs=[dialog(chat) for chat in chats],
-        messages=[MESSAGES[chat][-1] for chat in chats],
+        messages=[MESSAGES[chat][-1] for chat in chats if MESSAGES[chat]],
         chats=[],
         users=USERS)
 
@@ -203,7 +203,24 @@ PROMO = 'help.premiumPromo', dict(
         ('premiumSubscriptionOption', dict(months=12, currency='USD', amount=3599, bot_url='')),
     ])
 
+def config(**values):
+    return 'help.appConfig', dict(hash=1, config=('jsonObject', dict(value=[
+        ('jsonObjectValue', dict(key=key, value=('jsonBool', dict(value=value)))) for key, value in values.items()])))
+
+
+def country(iso, name, code, pattern):
+    return 'help.country', dict(iso2=iso, default_name=name, country_codes=[
+        ('help.countryCode', dict(country_code=code, patterns=[pattern]))])
+
+
 ANSWERS = {
+    'help.getAppConfig': lambda f: config(premium_purchase_blocked=False, stars_purchase_blocked=False),
+    'help.getCountriesList': lambda f: ('help.countriesList', dict(hash=1, countries=[
+        country('UA', 'Ukraine', '380', 'XX XXX XX XX'), country('FT', 'Anonymous Numbers', '888', 'XXXX XXXX')])),
+    'messages.getScheduledHistory': lambda f: ('messages.messages', dict(messages=[], topics=[], chats=[], users=[])),
+    'messages.search': lambda f: ('messages.messages', dict(messages=[], topics=[], chats=[], users=[])),
+    'messages.getPeerSettings': lambda f: ('messages.peerSettings', dict(
+        settings=('peerSettings', {}), chats=[], users=[])),
     'updates.getState': lambda f: state(),
     'updates.getDifference': lambda f: ('updates.differenceEmpty', dict(date=int(time.time()), seq=1)),
     'messages.getDialogs': lambda f: ('messages.dialogs', dialogs([FRIEND, OTHER] if not f['offset_id'] else [])),

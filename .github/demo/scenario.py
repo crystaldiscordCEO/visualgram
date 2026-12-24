@@ -19,24 +19,29 @@ def main_menu(screen):
 
 
 def by_class(screen, cls):
-    return [w for w in screen.server.list() if cls in w['cls'] and w['w'] > 1]
+    found = [w for w in screen.server.list() if cls in w['cls'] and w['w'] > 1]
+    return sorted(found, key=lambda w: (w['y'], w['x']))
 
 
-def first_row(screen):
+def row(screen, offset):
     w = by_class(screen, 'PeerListContent')[0]
     print('list', w, flush=True)
-    screen.click(w['x'] + 120, w['y'] + 34)
+    screen.click(w['x'] + 120, w['y'] + offset)
+    time.sleep(1.5)
+
+
+def both(screen, name):
+    screen.shot(name)
+    screen.dump(name)
 
 
 def start(screen, server):
-    screen.shot('start')
-    screen.dump('start')
+    both(screen, 'start')
 
 
 def menu(screen, server):
     screen.keys('ctrl', 'alt', 'k')
     time.sleep(1)
-    screen.dump('menu')
     screen.text('5000')
     screen.keys('tab')
     screen.text('12,5')
@@ -45,91 +50,148 @@ def menu(screen, server):
     screen.keys('tab')
     screen.text('+888 1234 5678')
     screen.press('^Telegram Premium$')
-    screen.shot('menu')
+    both(screen, 'menu')
     screen.press('^(Сохранить|Save)$')
     time.sleep(1)
 
 
 def drawer(screen, server):
     main_menu(screen)
-    screen.shot('drawer')
-    screen.dump('drawer')
+    both(screen, 'drawer')
 
 
 def settings(screen, server):
     main_menu(screen)
     screen.press('^Settings$')
     time.sleep(1.5)
-    screen.shot('settings')
-    screen.dump('settings')
+    screen.wheel(600, 600, 4)
+    both(screen, 'settings')
     screen.press('^Telegram Premium')
+    time.sleep(2.5)
+    both(screen, 'premium')
+
+
+def stars(screen, server):
+    main_menu(screen)
+    screen.press('^Settings$')
+    time.sleep(1.5)
+    screen.wheel(600, 600, 4)
+    screen.press('^(My Stars|Your Stars|Telegram Stars)')
     time.sleep(2)
-    screen.shot('premium')
+    both(screen, 'stars')
+
+
+def ton(screen, server):
+    main_menu(screen)
+    screen.press('^Settings$')
+    time.sleep(1.5)
+    screen.wheel(600, 600, 4)
+    screen.press('^TON')
+    time.sleep(2)
+    both(screen, 'ton')
+
+
+def gift(screen, server, only_me=False):
+    name = 'gift-me' if only_me else 'gift'
+    close(screen)
+    screen.keys('ctrl', 'alt', 'k')
+    screen.press('^Подарить подарок$')
+    time.sleep(2)
+    row(screen, 193)
+    time.sleep(2)
+    buttons = by_class(screen, 'GiftButton')
+    print('gifts', buttons, flush=True)
+    w = buttons[5 if only_me else 3]
+    screen.click(w['x'] + w['w'] / 2, w['y'] + w['h'] / 2)
+    time.sleep(2)
+    screen.text('С праздником!')
+    if only_me:
+        screen.press('^Показать только у меня')
+    both(screen, name)
+    screen.press('Подарить визуально')
+    time.sleep(3)
+    both(screen, name + '-sent')
+
+
+def gift_me(screen, server):
+    gift(screen, server, True)
+
+
+def balance(screen, title, name, amount):
+    close(screen)
+    screen.keys('ctrl', 'alt', 'k')
+    screen.press(title)
+    time.sleep(1.5)
+    screen.shot(name + '-list')
+    row(screen, 90)
+    screen.text(amount)
+    screen.keys('tab')
+    screen.text('На кофе')
+    both(screen, name)
+    screen.press('^(Send|Отправить)')
+    time.sleep(2)
+    both(screen, name + '-sent')
+
+
+def send_stars(screen, server):
+    balance(screen, '^Отправить звёзды$', 'send-stars', '250')
+
+
+def send_ton(screen, server):
+    balance(screen, '^Отправить TON$', 'send-ton', '2,5')
 
 
 def wallet(screen, server):
     main_menu(screen)
     screen.press('^Money')
-    time.sleep(4)
-    screen.shot('wallet')
-    screen.dump('wallet')
-    screen.keys('esc')
-
-
-def gift(screen, server):
-    close(screen)
-    screen.keys('ctrl', 'alt', 'k')
-    screen.press('^Подарить подарок$')
-    time.sleep(2)
-    screen.shot('recipients')
-    screen.dump('recipients')
-    first_row(screen)
     time.sleep(3)
-    screen.shot('gifts')
-    screen.dump('gifts')
-    buttons = by_class(screen, 'GiftButton')
-    print('gifts', buttons, flush=True)
-    w = buttons[4]
-    screen.click(w['x'] + w['w'] / 2, w['y'] + w['h'] / 2)
-    time.sleep(2)
-    screen.text('С праздником!')
-    screen.shot('gift-send')
-    screen.dump('gift-send')
-    screen.press('Подарить визуально')
-    time.sleep(3)
-    screen.shot('gift-sent')
-    screen.dump('gift-sent')
-
-
-def balance(screen, server):
-    close(screen)
-    screen.keys('ctrl', 'alt', 'k')
-    screen.press('^Отправить TON$')
-    time.sleep(2)
-    first_row(screen)
+    both(screen, 'wallet')
+    screen.press('^Send$', 'RoundButton')
     time.sleep(1.5)
-    screen.text('2,5')
-    screen.keys('tab')
-    screen.text('На кофе')
-    screen.shot('balance')
-    screen.dump('balance')
-    screen.press('^(Send|Отправить)$')
-    time.sleep(2)
-    screen.shot('balance-sent')
+    both(screen, 'wallet-send')
 
 
 def incoming(screen, server):
-    for text in (GIFT, STARS, TON, PREMIUM):
+    close(screen)
+    screen.click(200, 182)
+    time.sleep(1.5)
+    for text in (STARS, TON, PREMIUM, GIFT):
+        name = text.split('vg-')[1].split(':')[0]
         server.receive(FRIEND, text)
-        time.sleep(1)
-        screen.shot('incoming-' + text.split('vg-')[1].split(':')[0])
+        time.sleep(1.5)
+        both(screen, 'incoming-' + name)
+        screen.click(661, 855)
+        time.sleep(1.5)
+        both(screen, 'claimed-' + name)
+    close(screen)
 
 
-def profile(screen, server):
-    screen.click(700, 10 + 24 + 28)
+def friend(screen, server):
+    close(screen)
+    screen.click(200, 182)
+    time.sleep(1)
+    screen.click(560, 62)
     time.sleep(2)
-    screen.shot('profile')
-    screen.dump('profile')
+    both(screen, 'friend')
+    screen.press('Gifts|Подарки')
+    time.sleep(2)
+    both(screen, 'friend-gifts')
 
 
-STEPS = [start, menu, drawer, settings, wallet, gift, balance, incoming, profile]
+def own(screen, server):
+    main_menu(screen)
+    screen.press('^My Profile')
+    time.sleep(2.5)
+    both(screen, 'own')
+
+
+def final(screen, server):
+    main_menu(screen)
+    screen.press('^Settings$')
+    time.sleep(1.5)
+    screen.wheel(600, 600, 4)
+    both(screen, 'final')
+
+
+STEPS = [
+    start, menu, drawer, settings, stars, ton, gift, gift_me, send_stars, send_ton, incoming, friend, own, wallet, final]
