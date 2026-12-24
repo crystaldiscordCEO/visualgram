@@ -256,10 +256,12 @@ jobs:
           retention-days: 1
 
       - name: Pack for the next build
+        if: ${{ !cancelled() }}
         shell: bash
         run: zstd -3 -T0 --rm state.tar
 
       - name: Save for the next build
+        if: ${{ !cancelled() }}
         uses: actions/cache/save@v6
         with:
           path: state.tar.zst
