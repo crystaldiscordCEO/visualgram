@@ -16,7 +16,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_top_bar.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/rect.h"
+#include "visualmod/visualmod_gifts.h"
 #include "wallet/wallet_card_view.h"
+#include "wallet/wallet_panel.h"
 
 #include "styles/style_info.h"
 #include "styles/style_info_profile_top_bar.h"
@@ -58,7 +60,12 @@ PillsRow::PillsRow(
 , _music(std::make_unique<MusicButton>(parent)) {
 	const auto balance = _balance.get();
 	balance->setClickedCallback([=] {
-		if (balance->actionable()) {
+		const auto session = &user->session();
+		if (!balance->actionable()) {
+			return;
+		} else if (user->isSelf() && VisualMod::SendsTonVisually(session)) {
+			Wallet::ShowWallet(session);
+		} else {
 			Wallet::ShowCardView(controller, user, balance);
 		}
 	});
