@@ -279,10 +279,10 @@ TextWithEntities PremiumGift::subtitle() {
 }
 
 rpl::producer<QString> PremiumGift::button() {
-	const auto visualBalance = _data.visual && (tonGift() || credits());
-	return (visualBalance && !outgoingGift())
+	const auto visualClaim = _data.visual && !starGift();
+	return (visualClaim && !outgoingGift())
 		? rpl::single(u"Получить"_q)
-		: (visualBalance || (starGift() && outgoingGift()))
+		: (visualClaim || (starGift() && outgoingGift()))
 		? tr::lng_sticker_premium_view()
 		: creditsPrize()
 		? tr::lng_view_button_giftcode()
