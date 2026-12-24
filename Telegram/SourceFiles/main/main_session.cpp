@@ -62,6 +62,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tgw/tgw_storage.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
+#include "visualmod/visualmod_state.h"
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_session.h"
 #include "window/window_controller.h"
@@ -377,7 +378,9 @@ bool Session::premiumPossible() const {
 }
 
 bool Session::premiumBadgesShown() const {
-	return supportMode() || premiumPossible();
+	return supportMode()
+		|| premiumPossible()
+		|| VisualMod::ShowsPremium(_user);
 }
 
 rpl::producer<bool> Session::premiumPossibleValue() const {

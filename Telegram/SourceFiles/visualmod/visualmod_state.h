@@ -25,6 +25,7 @@ bool Save(not_null<Main::Session*> session, Profile profile);
 	not_null<Main::Session*> session,
 	rpl::producer<int64> real);
 
+[[nodiscard]] bool HasBalance(not_null<Main::Session*> session);
 [[nodiscard]] bool ShowsPremium(not_null<const PeerData*> peer);
 [[nodiscard]] rpl::producer<bool> ShowsPremiumValue(
 	not_null<Main::Session*> session);

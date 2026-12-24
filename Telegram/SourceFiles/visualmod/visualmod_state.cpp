@@ -159,6 +159,12 @@ rpl::producer<int64> NanoTonValue(
 	});
 }
 
+bool HasBalance(not_null<Main::Session*> session) {
+	const auto profile = Current(session);
+	return profile.enabled
+		&& (profile.premium || profile.stars || profile.nanoTon);
+}
+
 bool ShowsPremium(not_null<const PeerData*> peer) {
 	if (peer->isPremium()) {
 		return true;
