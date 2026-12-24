@@ -1,7 +1,9 @@
+import concurrent.futures
 import json
 import os
 import pathlib
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -18,11 +20,42 @@ BROKEN_PCH = re.compile(r'error C(?:1852|1853|1902|2855|2859|3859)\b')
 PCH = 'cmake_pch'
 AUTOGEN = re.compile(r'_autogen/timestamp(?:_' + CONFIG + r')?$')
 FIRST_BUILD = 1577836800
+CHUNK = 1 << 20
 
 
 def fail(text):
     print('::error::' + text)
     sys.exit(1)
+
+
+def pack(target, fill):
+    with open(target, 'wb') as output:
+        with subprocess.Popen(
+                ['zstd', '-q', '-3', '-T0', '-c'],
+                stdin=subprocess.PIPE,
+                stdout=output) as process:
+            with tarfile.open(
+                    fileobj=process.stdin,
+                    mode='w|',
+                    bufsize=CHUNK) as archive:
+                fill(archive)
+    if process.returncode:
+        fail('Could not pack ' + str(target))
+
+
+def unpack(source, out):
+    with subprocess.Popen(
+            ['zstd', '-q', '-d', '-c', str(source)],
+            stdout=subprocess.PIPE) as process:
+        with tarfile.open(
+                fileobj=process.stdout,
+                mode='r|',
+                bufsize=CHUNK) as archive:
+            archive.extractall(out, filter='tar')
+        while process.stdout.read(CHUNK):
+            pass
+    if process.returncode:
+        fail('Could not unpack ' + str(source))
 
 
 def split_names(text):
@@ -224,12 +257,16 @@ def compile_shard(out, index, target):
     print('Built', len(files), 'of', len(names))
     times = {name: os.stat(out / name).st_mtime_ns for name in files}
     (out / STATE / 'times.json').write_text(json.dumps(times))
-    with tarfile.open(target, 'w') as archive:
-        archive.add(out / '.ninja_log', STATE + '/ninja_log')
-        archive.add(out / '.ninja_deps', STATE + '/ninja_deps')
-        archive.add(out / STATE / 'times.json', STATE + '/times.json')
+    part = STATE + '/part-' + str(index) + '/'
+
+    def fill(archive):
+        archive.add(out / '.ninja_log', part + 'ninja_log')
+        archive.add(out / '.ninja_deps', part + 'ninja_deps')
+        archive.add(out / STATE / 'times.json', part + 'times.json')
         for name in files:
             archive.add(out / name, name)
+
+    pack(target, fill)
     if code:
         fail('Compilation failed.')
 
@@ -293,12 +330,16 @@ def write_deps(path, header, records):
 def merge(out, archives):
     log_header, log = read_log(out / '.ninja_log')
     deps_header, deps = read_deps(out / '.ninja_deps')
-    for path in archives:
-        with tarfile.open(path) as archive:
-            archive.extractall(out, filter='tar')
-        times = json.loads((out / STATE / 'times.json').read_text())
-        header, part_log = read_log(out / STATE / 'ninja_log')
-        part_header, part_deps = read_deps(out / STATE / 'ninja_deps')
+    edges = read_edges(out)
+    for edge in edges:
+        if COMPILE.match(edge['rule']):
+            (out / plain(edge['outputs'][0])).parent.mkdir(parents=True, exist_ok=True)
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda path: unpack(path, out), archives))
+    for part in sorted((out / STATE).glob('part-*')):
+        times = json.loads((part / 'times.json').read_text())
+        header, part_log = read_log(part / 'ninja_log')
+        part_header, part_deps = read_deps(part / 'ninja_deps')
         if header != log_header or part_header != deps_header:
             fail('Ninja versions differ between jobs.')
         for name, stamp in times.items():
@@ -307,13 +348,13 @@ def merge(out, archives):
                 log[name] = part_log[name]
             if name.encode() in part_deps:
                 deps[name.encode()] = part_deps[name.encode()]
-        print(path, len(times))
+        shutil.rmtree(part)
+        print(part.name, len(times))
     (out / '.ninja_log').write_text(
         log_header + '\n' + '\n'.join(log.values()) + '\n',
         encoding='utf-8',
         newline='\n')
     write_deps(out / '.ninja_deps', deps_header, deps)
-    edges = read_edges(out)
     print('Objects left:', len(find_dirty(out, edges, find_root(edges))))
 
 
@@ -327,14 +368,12 @@ def save(out, target):
                 times[relative] = os.stat(path).st_mtime_ns
     (out / STATE).mkdir(exist_ok=True)
     (out / STATE / 'out_times.json').write_text(json.dumps(times))
-    with tarfile.open(target, 'w') as archive:
-        archive.add(out, '.')
+    pack(target, lambda archive: archive.add(out, '.'))
 
 
 def load(out, source):
     out.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(source) as archive:
-        archive.extractall(out, filter='tar')
+    unpack(source, out)
     times = json.loads((out / STATE / 'out_times.json').read_text())
     for name, stamp in times.items():
         os.utime(out / name, ns=(stamp, stamp))

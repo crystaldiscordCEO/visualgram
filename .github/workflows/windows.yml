@@ -47,6 +47,17 @@ jobs:
     outputs:
       shards: ${{ steps.prepare.outputs.shards }}
     steps:
+      - name: Check API keys
+        shell: bash
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          if ! [[ "$API_ID" =~ ^[0-9]+$ && "$API_HASH" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::Добавь секреты TDESKTOP_API_ID и TDESKTOP_API_HASH в Settings, Secrets and variables, Actions."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -75,9 +86,8 @@ jobs:
           mkdir -p "$OUT"
           if [ -f state.tar.zst ]; then
             rm -rf "$OUT"
-            zstd -d --rm state.tar.zst
-            $SPLIT load "$OUT" state.tar
-            rm state.tar
+            $SPLIT load "$OUT" state.tar.zst
+            rm state.tar.zst
           fi
           $SPLIT sync TBuild/src "$OUT"
 
@@ -99,17 +109,23 @@ jobs:
         run: '%SPLIT% prepare %OUT% 14 150'
 
       - name: Save
+        if: steps.prepare.outputs.shards != '[]'
         shell: bash
-        run: |
-          $SPLIT save "$OUT" state.tar
-          zstd -3 -T0 --rm state.tar
+        run: $SPLIT save "$OUT" state.tar.zst
 
       - uses: actions/upload-artifact@v7
+        if: steps.prepare.outputs.shards != '[]'
         with:
           name: state
           path: state.tar.zst
           compression-level: 0
           retention-days: 1
+
+      - uses: ./TBuild/src/.github/actions/installer
+        if: steps.prepare.outputs.shards == '[]'
+        with:
+          api-id: ${{ secrets.TDESKTOP_API_ID }}
+          api-hash: ${{ secrets.TDESKTOP_API_HASH }}
 
   compile:
     name: Компиляция ${{ matrix.shard }}
@@ -136,19 +152,13 @@ jobs:
       - name: Load
         shell: bash
         run: |
-          zstd -d --rm state.tar.zst
-          $SPLIT load "$OUT" state.tar
-          rm state.tar
+          $SPLIT load "$OUT" state.tar.zst
+          rm state.tar.zst
           $SPLIT sync TBuild/src "$OUT"
 
       - name: Compile
         shell: cmd
-        run: '%SPLIT% compile %OUT% ${{ matrix.shard }} objects-${{ matrix.shard }}.tar'
-
-      - name: Pack
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: zstd -3 -T0 --rm objects-${{ matrix.shard }}.tar
+        run: '%SPLIT% compile %OUT% ${{ matrix.shard }} objects-${{ matrix.shard }}.tar.zst'
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -162,9 +172,9 @@ jobs:
   keep:
     name: Сохранить собранное
     needs: [prepare, compile]
-    if: ${{ !cancelled() && needs.compile.result == 'failure' }}
+    if: ${{ !cancelled() && (needs.compile.result == 'success' || needs.compile.result == 'failure' || inputs.run) }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -174,10 +184,12 @@ jobs:
       - uses: ./TBuild/src/.github/actions/setup
 
       - uses: ./TBuild/src/.github/actions/objects
+        with:
+          run: ${{ inputs.run }}
 
-      - name: Pack
+      - name: Save
         shell: bash
-        run: zstd -3 -T0 --rm state.tar
+        run: $SPLIT save "$OUT" state.tar.zst
 
       - uses: actions/cache/save@v6
         with:
@@ -187,21 +199,10 @@ jobs:
   installer:
     name: Приложение и установщик
     needs: [prepare, compile]
-    if: ${{ !failure() && !cancelled() && (needs.prepare.result == 'success' || inputs.run) }}
+    if: ${{ !failure() && !cancelled() && (needs.compile.result == 'success' || inputs.run) }}
     runs-on: windows-latest
     timeout-minutes: 350
     steps:
-      - name: Check API keys
-        shell: bash
-        env:
-          API_ID: ${{ secrets.TDESKTOP_API_ID }}
-          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
-        run: |
-          if ! [[ "$API_ID" =~ ^[0-9]+$ && "$API_HASH" =~ ^[0-9a-f]{32}$ ]]; then
-            echo "::error::Добавь секреты TDESKTOP_API_ID и TDESKTOP_API_HASH в Settings, Secrets and variables, Actions."
-            exit 1
-          fi
-
       - uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -215,61 +216,7 @@ jobs:
         with:
           run: ${{ inputs.run }}
 
-      - name: Build
-        shell: cmd
-        env:
-          API_ID: ${{ secrets.TDESKTOP_API_ID }}
-          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
-        run: |
-          cd TBuild\src\Telegram
-          call configure.bat -G "Ninja Multi-Config" ^
-            -D TDESKTOP_API_ID=%API_ID% ^
-            -D TDESKTOP_API_HASH=%API_HASH% ^
-            -D CMAKE_CONFIGURATION_TYPES=Release ^
-            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
-            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
-            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
-          if errorlevel 1 exit /b 1
-          cmake --build ..\out --config Release --target Telegram --parallel
-
-      - name: Installer
-        shell: pwsh
-        run: |
-          $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(8)).ToLower()
-          "::add-mask::$password"
-          "PASSWORD=$password" >> $env:GITHUB_ENV
-          $rsa = [Security.Cryptography.RSA]::Create()
-          $rsa.ImportFromPem((Get-Content TBuild\src\Telegram\build\delivery.pem -Raw))
-          "Delivery: " + [Convert]::ToBase64String($rsa.Encrypt([Text.Encoding]::ASCII.GetBytes($password), [Security.Cryptography.RSAEncryptionPadding]::OaepSHA256))
-          $release = "$env:GITHUB_WORKSPACE\TBuild\src\out\Release"
-          $version = (Select-String -Path TBuild\src\Telegram\build\version -Pattern '^AppVersionStr\s+(\S+)').Matches[0].Groups[1].Value
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/dMyAppVersion=$version" "/dMyAppVersionFull=$version" "/dReleasePath=$release" "/dMyBuildTarget=win64" "/dMyAppURL=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" "/dMyPassword=$password" TBuild\src\Telegram\build\setup.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory artifact | Out-Null
-          Move-Item "$release\visualgram-setup-x64.$version.exe" artifact\
-
-      - uses: actions/upload-artifact@v7
+      - uses: ./TBuild/src/.github/actions/installer
         with:
-          name: VisualGram
-          path: artifact
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
-
-      - name: Pack for the next build
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: zstd -3 -T0 --rm state.tar
-
-      - name: Save for the next build
-        if: ${{ !cancelled() }}
-        uses: actions/cache/save@v6
-        with:
-          path: state.tar.zst
-          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Install and start
-        shell: pwsh
-        run: TBuild\src\.github\scripts\start.ps1 (Get-Item artifact\*.exe).FullName $env:PASSWORD
+          api-id: ${{ secrets.TDESKTOP_API_ID }}
+          api-hash: ${{ secrets.TDESKTOP_API_HASH }}

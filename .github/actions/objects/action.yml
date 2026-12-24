@@ -23,22 +23,12 @@ runs:
     - name: Load
       shell: bash
       run: |
-        zstd -d --rm state.tar.zst
-        $SPLIT load "$OUT" state.tar
-        rm state.tar
+        $SPLIT load "$OUT" state.tar.zst
+        rm state.tar.zst
         $SPLIT sync TBuild/src "$OUT"
 
     - name: Merge
       shell: bash
       run: |
-        shopt -s nullglob
-        parts=(objects-*.tar.zst)
-        if [ ${#parts[@]} -gt 0 ]; then
-          zstd -d --rm "${parts[@]}"
-          $SPLIT merge "$OUT" objects-*.tar
-          rm objects-*.tar
-        fi
-
-    - name: Keep for the next build
-      shell: bash
-      run: $SPLIT save "$OUT" state.tar
+        $SPLIT merge "$OUT" objects-*.tar.zst
+        rm objects-*.tar.zst

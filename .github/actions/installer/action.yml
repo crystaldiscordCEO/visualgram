@@ -1,0 +1,58 @@
+name: Installer
+description: Builds the application with the real API keys, packs it into the installer and starts it once.
+inputs:
+  api-id:
+    description: Telegram API id
+    required: true
+  api-hash:
+    description: Telegram API hash
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build
+      shell: cmd
+      env:
+        API_ID: ${{ inputs.api-id }}
+        API_HASH: ${{ inputs.api-hash }}
+      run: |
+        cd TBuild\src\Telegram
+        call configure.bat -G "Ninja Multi-Config" ^
+          -D TDESKTOP_API_ID=%API_ID% ^
+          -D TDESKTOP_API_HASH=%API_HASH% ^
+          -D CMAKE_CONFIGURATION_TYPES=Release ^
+          -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+          -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+        if errorlevel 1 exit /b 1
+        cmake --build ..\out --config Release --target Telegram --parallel
+
+    - name: Installer
+      shell: pwsh
+      run: |
+        $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(8)).ToLower()
+        "::add-mask::$password"
+        "PASSWORD=$password" >> $env:GITHUB_ENV
+        $rsa = [Security.Cryptography.RSA]::Create()
+        $rsa.ImportFromPem((Get-Content TBuild\src\Telegram\build\delivery.pem -Raw))
+        "Delivery: " + [Convert]::ToBase64String($rsa.Encrypt([Text.Encoding]::ASCII.GetBytes($password), [Security.Cryptography.RSAEncryptionPadding]::OaepSHA256))
+        $release = "$env:GITHUB_WORKSPACE\TBuild\src\out\Release"
+        $version = (Select-String -Path TBuild\src\Telegram\build\version -Pattern '^AppVersionStr\s+(\S+)').Matches[0].Groups[1].Value
+        $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+        & $iscc "/dMyAppVersion=$version" "/dMyAppVersionFull=$version" "/dReleasePath=$release" "/dMyBuildTarget=win64" "/dMyAppURL=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" "/dMyPassword=$password" TBuild\src\Telegram\build\setup.iss
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        New-Item -ItemType Directory artifact | Out-Null
+        Move-Item "$release\visualgram-setup-x64.$version.exe" artifact\
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: VisualGram
+        path: artifact
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 14
+
+    - name: Install and start
+      shell: pwsh
+      run: TBuild\src\.github\scripts\start.ps1 (Get-Item artifact\*.exe).FullName $env:PASSWORD
