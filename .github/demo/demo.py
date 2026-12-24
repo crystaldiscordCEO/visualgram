@@ -428,6 +428,7 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stderr.reconfigure(encoding='utf-8')
     server = Server()
+    (WORK / 'data').mkdir(exist_ok=True)
     app = subprocess.Popen([str(WORK / 'VisualGram.exe'), '-workdir', str(WORK / 'data')])
     if not server.logged_in.wait(60):
         raise RuntimeError('The application did not start')
