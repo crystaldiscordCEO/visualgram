@@ -33,20 +33,24 @@ jobs:
       - uses: ./TBuild/src/.github/actions/rust
         if: steps.ready.outputs.cache-hit != 'true'
 
-      - name: Build
+      - name: Times
         if: steps.ready.outputs.cache-hit != 'true'
         shell: bash
+        run: find TBuild/src/Telegram/ThirdParty -type f -exec touch -d 2020-01-01 {} +
+
+      - name: Build
+        if: steps.ready.outputs.cache-hit != 'true'
+        shell: cmd
         run: |
-          BUILD="$(cygpath -m "$GITHUB_WORKSPACE")/TBuild"
-          find "$BUILD/src/Telegram/ThirdParty" -type f -exec touch -d 2020-01-01 {} +
-          MSYS2_ARG_CONV_EXCL='*' cmake \
-            "-DHELPER_ROOT=$BUILD/src/Telegram/ThirdParty/twidget/rust" \
-            "-DHELPER_OUT=$BUILD/src/out/widget_helper_rust" \
-            "-DHELPER_CARGO=$BUILD/ThirdParty/rust/cargo/bin/cargo.exe" \
-            -DHELPER_TARGET=x86_64-win7-windows-msvc \
-            "-DHELPER_RUSTUP_HOME=$BUILD/ThirdParty/rust/rustup" \
-            "-DHELPER_CARGO_HOME=$BUILD/ThirdParty/rust/cargo" \
-            -P "$BUILD/src/Telegram/cmake/build_widget_helper_rust.cmake"
+          set "BUILD=%GITHUB_WORKSPACE:\=/%/TBuild"
+          cmake ^
+            "-DHELPER_ROOT=%BUILD%/src/Telegram/ThirdParty/twidget/rust" ^
+            "-DHELPER_OUT=%BUILD%/src/out/widget_helper_rust" ^
+            "-DHELPER_CARGO=%BUILD%/ThirdParty/rust/cargo/bin/cargo.exe" ^
+            -DHELPER_TARGET=x86_64-win7-windows-msvc ^
+            "-DHELPER_RUSTUP_HOME=%BUILD%/ThirdParty/rust/rustup" ^
+            "-DHELPER_CARGO_HOME=%BUILD%/ThirdParty/rust/cargo" ^
+            -P "%BUILD%/src/Telegram/cmake/build_widget_helper_rust.cmake"
 
       - name: Save
         if: steps.ready.outputs.cache-hit != 'true'
