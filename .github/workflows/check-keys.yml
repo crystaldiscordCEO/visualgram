@@ -1,0 +1,21 @@
+name: Check keys
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check format
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          ok=0
+          [[ "$API_ID" =~ ^[0-9]+$ ]] || { echo "::error::TDESKTOP_API_ID должен быть числом"; ok=1; }
+          [[ "$API_HASH" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::TDESKTOP_API_HASH должен быть строкой из 32 символов"; ok=1; }
+          exit $ok
