@@ -1,0 +1,152 @@
+name: Libraries
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.title }}
+    runs-on: windows-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: qt
+            title: Qt
+            stages: patches msys64 python zlib mozjpeg libwebp liblcms2 qt6_windows7 tg_angle qt_6.12.1
+          - group: media
+            title: Видео и звук
+            stages: patches msys64 python opus gas-preprocessor dav1d openh264 libavif libvpx nv-codec-headers ffmpeg libheif
+          - group: webrtc
+            title: Звонки
+            stages: patches msys64 python jom mozjpeg openssl3 opus dav1d openh264
+          - group: misc
+            title: Остальное
+            stages: patches msys64 jom rust lzma zlib openssl3 rnnoise libjxl openal-soft tde2e tlottie wallet-engine tinyasr tinylid tmath tmarkdown tdesktop_rust
+    env:
+      LIBS: TBuild/Libraries/win64
+      PREPARE: TBuild\src\Telegram\build\prepare\win.bat skip-debug keep-good silent
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - name: Directories
+        shell: cmd
+        run: mkdir TBuild\Libraries\win64 TBuild\ThirdParty
+
+      - uses: actions/checkout@v7
+        with:
+          path: TBuild/src
+
+      - name: Environment
+        shell: bash
+        working-directory: TBuild/src
+        run: |
+          git submodule update --init --depth 1 cmake
+          git config --global user.email "build@example.com"
+          git config --global user.name "Build"
+          SDK="$(grep "SDK version" docs/building-win.md | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')"
+          KEY="$( (cat Telegram/build/prepare/prepare.py .github/workflows/libraries.yml; echo "$SDK") | sha256sum | cut -c1-32)"
+          echo "SDK=$SDK" >> $GITHUB_ENV
+          echo "CACHE_KEY=$KEY" >> $GITHUB_ENV
+          df -h
+
+      - name: Restore libraries
+        id: libraries
+        uses: actions/cache/restore@v6
+        with:
+          path: TBuild\Libraries\win64
+          key: libs-${{ matrix.group }}-${{ env.CACHE_KEY }}
+          restore-keys: |
+            partial-libs-${{ matrix.group }}-${{ env.CACHE_KEY }}-
+            libs-${{ matrix.group }}-
+            partial-libs-${{ matrix.group }}-
+
+      - name: Restore third party
+        id: third-party
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: TBuild\ThirdParty
+          key: third-party-${{ matrix.group }}-${{ env.CACHE_KEY }}
+          restore-keys: third-party-${{ matrix.group }}-
+
+      - name: Hide preinstalled tools
+        if: steps.libraries.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          "C:\msys64", "C:\Miniconda", "C:\vcpkg", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\Program Files\PostgreSQL", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" | Where-Object { Test-Path $_ } | ForEach-Object {
+            Rename-Item $_ "$(Split-Path $_ -Leaf).off" -ErrorAction Continue
+          }
+          exit 0
+
+      - uses: Eden-CI/msvc-dev-cmd@1bd71f95d6f3d1b2b3395b335cc63bcdc90cf223
+        if: steps.libraries.outputs.cache-hit != 'true'
+        with:
+          arch: x64
+          sdk: ${{ env.SDK }}
+          toolset: '14.44'
+
+      - name: Build
+        if: steps.libraries.outputs.cache-hit != 'true'
+        shell: cmd
+        run: '%PREPARE% ${{ matrix.stages }}'
+
+      - name: WebRTC headers
+        if: steps.libraries.outputs.cache-hit != 'true' && matrix.group == 'webrtc'
+        shell: bash
+        run: |
+          revision() { sed -n "/^stage('$1'/,/^\"\"\")/p" TBuild/src/Telegram/build/prepare/prepare.py | sed -nr 's/^ *git checkout (\S+)$/\1/p' | head -1; }
+          fetch() {
+            rm -rf "$LIBS/$1"
+            git init -q "$LIBS/$1"
+            git -C "$LIBS/$1" fetch -q --depth 1 "$2" "$(revision "$1")"
+            git -C "$LIBS/$1" checkout -q FETCH_HEAD
+          }
+          fetch libvpx https://github.com/webmproject/libvpx.git
+          fetch ffmpeg https://github.com/FFmpeg/FFmpeg.git
+          mkdir -p "$LIBS/local/include/vpx"
+          cp "$LIBS"/libvpx/vpx/*.h "$LIBS/local/include/vpx/"
+          printf '#define AV_HAVE_BIGENDIAN 0\n#define AV_HAVE_FAST_UNALIGNED 1\n' > "$LIBS/ffmpeg/libavutil/avconfig.h"
+
+      - name: WebRTC
+        if: steps.libraries.outputs.cache-hit != 'true' && matrix.group == 'webrtc'
+        shell: cmd
+        run: '%PREPARE% tg_owt'
+
+      - name: Keep only WebRTC
+        if: steps.libraries.outputs.cache-hit != 'true' && matrix.group == 'webrtc'
+        shell: bash
+        run: |
+          cd "$LIBS"
+          find . -mindepth 1 -maxdepth 1 ! -name tg_owt ! -name cache_keys -exec rm -rf {} +
+          find cache_keys -type f ! -name tg_owt -delete
+
+      - name: Prune
+        if: ${{ !cancelled() && steps.libraries.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: bash TBuild/src/Telegram/build/libraries_prune.sh "$LIBS" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+
+      - name: Save libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\Libraries\win64
+          key: libs-${{ matrix.group }}-${{ env.CACHE_KEY }}
+
+      - name: Save unfinished libraries
+        if: failure() && steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\Libraries\win64
+          key: partial-libs-${{ matrix.group }}-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save third party
+        if: failure() && steps.libraries.outputs.cache-hit != 'true' && steps.third-party.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\ThirdParty
+          key: third-party-${{ matrix.group }}-${{ env.CACHE_KEY }}
