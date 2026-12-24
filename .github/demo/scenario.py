@@ -1,7 +1,6 @@
 import time
 
 FRIEND = 5000000002
-FRIEND_ROW = 90
 GIFT = '🎁 Визуальный подарок из мода VisualGram\nvg-gift:5170000000000000007\nЭто тебе'
 STARS = '🌟 Визуальные звёзды из мода VisualGram: 700\nvg-stars:700'
 TON = '💎 Визуальные TON из мода VisualGram: 3.25\nvg-ton:3250000000\nНа новый год'
@@ -98,7 +97,8 @@ def gift(screen, server, only_me=False):
     screen.keys('ctrl', 'alt', 'k')
     screen.press('^Подарить подарок$')
     time.sleep(2)
-    row(screen, 227 if only_me else 193)
+    frequent = by_class(screen, 'PeerListContent')[0]['h'] > 240
+    row(screen, (227 if frequent else 137) if only_me else (130 if frequent else 193))
     time.sleep(2)
     buttons = by_class(screen, 'GiftButton')
     print('gifts', buttons, flush=True)
@@ -124,7 +124,7 @@ def balance(screen, title, name, amount):
     screen.press(title)
     time.sleep(1.5)
     screen.shot(name + '-list')
-    row(screen, FRIEND_ROW)
+    row(screen, 90 if by_class(screen, 'PeerListContent')[0]['h'] > 150 else 34)
     screen.text(amount)
     screen.keys('tab')
     screen.text('На кофе')

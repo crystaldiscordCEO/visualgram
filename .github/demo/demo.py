@@ -236,6 +236,7 @@ ANSWERS = {
     'contacts.getTopPeers': lambda f: ('contacts.topPeersDisabled', {}),
     'payments.getStarGifts': lambda f: ('payments.starGifts', dict(hash=1, gifts=GIFTS, chats=[], users=[])),
     'payments.getSavedStarGifts': lambda f: saved_gifts(input_id(f['peer'])),
+    'payments.getStarGiftCollections': lambda f: ('payments.starGiftCollections', dict(collections=[])),
     'payments.getStarsStatus': stars_status,
     'payments.getPremiumGiftCodeOptions': lambda f: [
         gift_option(3, 'USD', 1199), gift_option(6, 'USD', 1599), gift_option(12, 'USD', 2899),
