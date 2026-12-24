@@ -319,6 +319,16 @@ int TextBubblePart::elisionLines() const {
 	return is(now) || is(now.addDays(1)) || is(now.addDays(-1));
 }
 
+[[nodiscard]] Api::DisallowedGiftTypes DisallowedGiftTypes(
+		not_null<PeerData*> peer) {
+	const auto user = peer->asUser();
+	return !user
+		? Api::DisallowedGiftType::Premium
+		: VisualMod::SendsVisually(&user->session())
+		? Api::DisallowedGiftTypes()
+		: user->disallowedGiftTypes();
+}
+
 [[nodiscard]] bool IsSoldOut(const Data::StarGift &info) {
 	return info.limitedCount && !info.limitedLeft;
 }
@@ -919,10 +929,7 @@ struct GiftPriceTabs {
 		int pressed = -1;
 		int active = -1;
 	};
-	const auto user = peer->asUser();
-	const auto disallowed = user
-		? user->disallowedGiftTypes()
-		: Api::DisallowedGiftType();
+	const auto disallowed = DisallowedGiftTypes(peer);
 	if (disallowed & Api::DisallowedGiftType::Unique) {
 		hasMyUnique = false;
 	}
@@ -1714,11 +1721,8 @@ void GiftBox(
 	AddSkip(content, st::defaultVerticalListSkip * 5);
 
 	// Check disallowed gift types
-	const auto user = peer->asUser();
 	using Type = Api::DisallowedGiftType;
-	const auto disallowedTypes = user
-		? user->disallowedGiftTypes()
-		: Type::Premium;
+	const auto disallowedTypes = DisallowedGiftTypes(peer);
 	const auto premiumDisallowed = peer->isSelf()
 		|| (disallowedTypes & Type::Premium);
 	const auto limitedDisallowed = !peer->isSelf()
@@ -2529,7 +2533,7 @@ void ShowStarGiftBox(
 		if (const auto strong = weak.get()) {
 			if (const auto user = peer->asUser(); user && !user->isSelf()) {
 				using Type = Api::DisallowedGiftType;
-				const auto disallowedTypes = user->disallowedGiftTypes();
+				const auto disallowedTypes = DisallowedGiftTypes(peer);
 				const auto premium = (disallowedTypes & Type::Premium)
 					|| peer->isSelf();
 				const auto limited = (disallowedTypes & Type::Limited);
@@ -5045,10 +5049,7 @@ void SendGiftBox(
 		&& (stars->info.limitedCount > stars->info.limitedLeft)
 		&& (stars->info.limitedLeft > 0);
 	const auto costToUpgrade = stars ? stars->info.starsToUpgrade : 0;
-	const auto user = peer->asUser();
-	const auto disallowed = user
-		? user->disallowedGiftTypes()
-		: Api::DisallowedGiftTypes();
+	const auto disallowed = DisallowedGiftTypes(peer);
 	const auto disallowLimited = !peer->isSelf()
 		&& (disallowed & Api::DisallowedGiftType::Limited);
 	const auto disallowUnique = !peer->isSelf()
