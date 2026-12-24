@@ -156,6 +156,8 @@ jobs:
     needs: [prepare, compile]
     if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' }}
     runs-on: windows-latest
+    permissions:
+      contents: write
     timeout-minutes: 350
     steps:
       - name: Check API keys
@@ -240,11 +242,21 @@ jobs:
           New-Item -ItemType Directory artifact | Out-Null
           Move-Item "$release\visualgram-setup-x64.$version.exe" artifact\
 
+      - name: Draft release
+        id: release
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-$GITHUB_RUN_NUMBER" artifact/*.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "VisualGram build $GITHUB_RUN_NUMBER" --notes "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
       - uses: actions/upload-artifact@v7
+        if: steps.release.outcome != 'success'
         with:
           name: VisualGram
           path: artifact
           if-no-files-found: error
+          retention-days: 1
 
       - name: Pack for the next build
         shell: bash
