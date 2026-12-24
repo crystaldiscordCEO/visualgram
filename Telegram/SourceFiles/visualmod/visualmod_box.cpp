@@ -119,7 +119,7 @@ void MenuBox(
 	Ui::AddSkip(container);
 	Ui::AddDividerText(container, rpl::single(
 		u"Баланс, юзернеймы и телефон меняются только на твоём экране. "
-		"Пустое поле показывает настоящее значение."_q));
+		u"Пустое поле показывает настоящее значение."_q));
 
 	box->setFocusCallback([=] { stars->setFocusFast(); });
 	box->addButton(tr::lng_settings_save(), submit);

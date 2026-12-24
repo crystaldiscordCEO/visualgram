@@ -125,7 +125,7 @@ void ConfirmGiftBox(
 	box->addRow(object_ptr<Ui::FlatLabel>(
 		box,
 		rpl::single(u"Получатель: %1. Цена: %2 визуальных звёзд. "
-			"Настоящие звёзды не тратятся."_q.arg(
+			u"Настоящие звёзды не тратятся."_q.arg(
 				user->name(),
 				QString::number(gift.stars))),
 		st::boxLabel));

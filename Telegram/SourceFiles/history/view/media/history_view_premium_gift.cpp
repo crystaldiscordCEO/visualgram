@@ -566,7 +566,7 @@ ClickHandlerPtr OpenStarGiftLink(not_null<HistoryItem*> item) {
 			const auto my = context.other.value<ClickHandlerContext>();
 			if (const auto controller = my.sessionWindow.get()) {
 				controller->showToast(u"Это визуальный подарок из VisualGram. "
-					"В Telegram его нет, обменять его на звёзды нельзя."_q);
+					u"В Telegram его нет, обменять его на звёзды нельзя."_q);
 			}
 		});
 	}
