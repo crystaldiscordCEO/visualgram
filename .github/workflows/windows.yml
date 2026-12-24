@@ -61,6 +61,8 @@ jobs:
 
       - name: Build
         shell: cmd
+        env:
+          LINK: /OPT:REF,NOICF
         run: |
           cd TBuild\src\Telegram
           call configure.bat -G "Ninja Multi-Config" ^
