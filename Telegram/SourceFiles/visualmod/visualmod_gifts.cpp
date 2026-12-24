@@ -150,6 +150,13 @@ struct Catalog {
 	};
 }
 
+[[nodiscard]] bool CanReceive(not_null<UserData*> user) {
+	return !user->isSelf()
+		&& !user->isBot()
+		&& !user->isServiceUser()
+		&& !user->isInaccessible();
+}
+
 [[nodiscard]] QString SendProblem(not_null<UserData*> user) {
 	return (user->starsPerMessageChecked() > 0)
 		? u"Сообщения этому человеку стоят настоящих звёзд, "
@@ -346,6 +353,15 @@ void SendBalanceBox(
 bool SendsVisually(not_null<Main::Session*> session) {
 	const auto profile = Current(session);
 	return profile.enabled && profile.stars;
+}
+
+bool SendsTonVisually(not_null<Main::Session*> session) {
+	const auto profile = Current(session);
+	return profile.enabled && profile.nanoTon;
+}
+
+bool CanSendTonVisually(not_null<UserData*> user) {
+	return SendsTonVisually(&user->session()) && CanReceive(user);
 }
 
 Data::GiftCode PrepareGiftCode(const Message &message) {
@@ -581,7 +597,7 @@ void ChooseBalanceRecipient(
 		const auto user = thread->peer()->asUser();
 		if (!strong) {
 			return true;
-		} else if (!user || user->isBot() || user->isSelf()) {
+		} else if (!user || !CanReceive(user)) {
 			strong->showToast(u"Выбери человека, а не бота или группу."_q);
 			return false;
 		}

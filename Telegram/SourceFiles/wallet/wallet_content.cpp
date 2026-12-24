@@ -135,6 +135,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_unlock.h"
 #include "wallet/wallet_user_addresses.h"
 #include "wallet/wallet_window_transition.h"
+#include "visualmod/visualmod_gifts.h"
 #include "visualmod/visualmod_state.h"
 #include "window/themes/window_theme.h"
 #include "window/window_controller.h"
@@ -14818,6 +14819,16 @@ void Content::setupPinned() {
 		ShowWalletReceiveBox(&_show->session(), _show);
 	});
 	const auto send = addPill(tr::lng_send_button(), [show = _show] {
+		const auto session = &show->session();
+		if (VisualMod::SendsTonVisually(session)) {
+			if (const auto window = session->tryResolveWindow()) {
+				window->window().activate();
+				VisualMod::ChooseBalanceRecipient(
+					window,
+					VisualMod::MessageKind::Ton);
+			}
+			return;
+		}
 		WhenWalletReady(show, [=] {
 			show->showBox(Box(
 				WalletSendRecipientBox,
@@ -14839,9 +14850,10 @@ void Content::setupPinned() {
 	_show->session().wallet().presenceValue(
 	) | rpl::on_next([=](Presence presence) {
 		const auto ready = (presence == Presence::Ready);
-		for (const auto button : { addFunds, send }) {
-			SetButtonDisabledLook(button, !ready);
-		}
+		SetButtonDisabledLook(addFunds, !ready);
+		SetButtonDisabledLook(
+			send,
+			!ready && !VisualMod::SendsTonVisually(&_show->session()));
 	}, buttons->lifetime());
 
 	AddStakingCard(_pinnedInner, _show, staking);

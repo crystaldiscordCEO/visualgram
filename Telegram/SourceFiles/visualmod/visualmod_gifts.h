@@ -30,6 +30,8 @@ class SessionController;
 namespace VisualMod {
 
 [[nodiscard]] bool SendsVisually(not_null<Main::Session*> session);
+[[nodiscard]] bool SendsTonVisually(not_null<Main::Session*> session);
+[[nodiscard]] bool CanSendTonVisually(not_null<UserData*> user);
 
 [[nodiscard]] Data::GiftCode PrepareGiftCode(const Message &message);
 [[nodiscard]] PreparedServiceText PrepareGiftText(
