@@ -215,6 +215,7 @@ ANSWERS = {
     'users.getFullUser': lambda f: full_user(input_id(f['id'])),
     'contacts.getContacts': lambda f: ('contacts.contacts', dict(
         contacts=[('contact', dict(user_id=id, mutual=True)) for id in (FRIEND, OTHER)], saved_count=0, users=USERS)),
+    'contacts.getBirthdays': lambda f: ('contacts.contactBirthdays', dict(contacts=[], users=[])),
     'contacts.getTopPeers': lambda f: ('contacts.topPeersDisabled', {}),
     'payments.getStarGifts': lambda f: ('payments.starGifts', dict(hash=1, gifts=GIFTS, chats=[], users=[])),
     'payments.getSavedStarGifts': lambda f: saved_gifts(input_id(f['peer'])),
