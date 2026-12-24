@@ -61,7 +61,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: state.tar.zst
-          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}
+          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: build-${{ env.CACHE_KEY }}-
 
       - name: Load previous build
@@ -141,15 +141,43 @@ jobs:
         run: '%SPLIT% compile %OUT% ${{ matrix.shard }} objects-${{ matrix.shard }}.tar'
 
       - name: Pack
+        if: ${{ !cancelled() }}
         shell: bash
         run: zstd -3 -T0 --rm objects-${{ matrix.shard }}.tar
 
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: objects-${{ matrix.shard }}
           path: objects-${{ matrix.shard }}.tar.zst
           compression-level: 0
+          overwrite: true
           retention-days: 1
+
+  keep:
+    name: Сохранить собранное
+    needs: [prepare, compile]
+    if: ${{ !cancelled() && needs.compile.result == 'failure' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild/src
+
+      - uses: ./TBuild/src/.github/actions/setup
+
+      - uses: ./TBuild/src/.github/actions/objects
+
+      - name: Pack
+        shell: bash
+        run: zstd -3 -T0 --rm state.tar
+
+      - uses: actions/cache/save@v6
+        with:
+          path: state.tar.zst
+          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   installer:
     name: Приложение и установщик
@@ -180,38 +208,7 @@ jobs:
         with:
           rust: 'true'
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: state
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: objects-*
-          merge-multiple: true
-
-      - name: Load
-        shell: bash
-        run: |
-          zstd -d --rm state.tar.zst
-          $SPLIT load "$OUT" state.tar
-          rm state.tar
-          $SPLIT sync TBuild/src "$OUT"
-
-      - name: Merge
-        shell: bash
-        run: |
-          shopt -s nullglob
-          parts=(objects-*.tar.zst)
-          if [ ${#parts[@]} -gt 0 ]; then
-            zstd -d --rm "${parts[@]}"
-            $SPLIT merge "$OUT" objects-*.tar
-          fi
-
-      - name: Keep for the next build
-        shell: bash
-        run: |
-          rm -f objects-*.tar
-          $SPLIT save "$OUT" state.tar
+      - uses: ./TBuild/src/.github/actions/objects
 
       - name: Build
         shell: cmd
@@ -266,4 +263,4 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: state.tar.zst
-          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}
+          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
