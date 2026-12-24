@@ -15,6 +15,7 @@ runs:
       env:
         API_ID: ${{ inputs.api-id }}
         API_HASH: ${{ inputs.api-hash }}
+        LINK: /OPT:REF,NOICF
       run: |
         cd TBuild\src\Telegram
         call configure.bat -G "Ninja Multi-Config" ^

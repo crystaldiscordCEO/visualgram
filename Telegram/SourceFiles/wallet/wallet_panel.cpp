@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/ton_common.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/separate_panel.h"
+#include "visualmod/visualmod_gifts.h"
 #include "wallet/wallet_address.h"
 #include "wallet/wallet_card_stickers.h"
 #include "wallet/wallet_content.h"
@@ -217,6 +218,9 @@ bool OpenWalletInsteadOfOldBot(
 
 bool CanOfferSendMoney(not_null<UserData*> user) {
 	const auto session = &user->session();
+	if (VisualMod::SendsTonVisually(session)) {
+		return VisualMod::CanSendTonVisually(user);
+	}
 	return WalletUsable(session)
 		&& session->wallet().userAddresses().recipientError(
 			peerToUser(user->id)).isEmpty();
@@ -243,6 +247,12 @@ void OpenSendMoney(
 		Fn<void()> sent) {
 	const auto session = &controller->session();
 	if (&user->session() != session || !CanOfferSendMoney(user)) {
+		return;
+	} else if (VisualMod::SendsTonVisually(session)) {
+		VisualMod::ShowSendBalance(
+			controller,
+			user,
+			VisualMod::MessageKind::Ton);
 		return;
 	}
 	const auto weak = base::make_weak(session);

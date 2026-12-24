@@ -150,6 +150,13 @@ struct Catalog {
 	};
 }
 
+[[nodiscard]] bool CanReceive(not_null<UserData*> user) {
+	return !user->isSelf()
+		&& !user->isBot()
+		&& !user->isServiceUser()
+		&& !user->isInaccessible();
+}
+
 [[nodiscard]] QString SendProblem(not_null<UserData*> user) {
 	return (user->starsPerMessageChecked() > 0)
 		? u"Сообщения этому человеку стоят настоящих звёзд, "
@@ -218,6 +225,23 @@ void ClaimBalance(
 	controller->showToast(u"Добавлено. На визуальном балансе: %1."_q.arg(text));
 }
 
+void ClaimPremium(not_null<Window::SessionController*> controller) {
+	const auto session = &controller->session();
+	auto profile = Current(session);
+	if (!profile.enabled) {
+		controller->showToast(
+			u"Сначала включи визуальные данные в меню Ctrl+Alt+K."_q);
+		return;
+	} else if (profile.premium) {
+		controller->showToast(u"Визуальный Premium уже включён."_q);
+		return;
+	}
+	profile.premium = true;
+	Save(session, std::move(profile));
+	controller->showToast(u"Визуальный Premium включён, звезда появилась у "
+		"твоего имени. Выключить его можно в меню Ctrl+Alt+K."_q);
+}
+
 void ViewGift(
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item) {
@@ -257,7 +281,11 @@ void ViewGift(
 		}
 	} break;
 	default:
-		controller->showToast(DefaultNote(MessageKind::Premium));
+		if (item->out()) {
+			controller->showToast(DefaultNote(MessageKind::Premium));
+		} else {
+			ClaimPremium(controller);
+		}
 		break;
 	}
 }
@@ -346,6 +374,15 @@ void SendBalanceBox(
 bool SendsVisually(not_null<Main::Session*> session) {
 	const auto profile = Current(session);
 	return profile.enabled && profile.stars;
+}
+
+bool SendsTonVisually(not_null<Main::Session*> session) {
+	const auto profile = Current(session);
+	return profile.enabled && profile.nanoTon;
+}
+
+bool CanSendTonVisually(not_null<UserData*> user) {
+	return SendsTonVisually(&user->session()) && CanReceive(user);
 }
 
 Data::GiftCode PrepareGiftCode(const Message &message) {
@@ -581,7 +618,7 @@ void ChooseBalanceRecipient(
 		const auto user = thread->peer()->asUser();
 		if (!strong) {
 			return true;
-		} else if (!user || user->isBot() || user->isSelf()) {
+		} else if (!user || !CanReceive(user)) {
 			strong->showToast(u"Выбери человека, а не бота или группу."_q);
 			return false;
 		}
