@@ -68,5 +68,13 @@ runs:
         key: libs-misc-${{ env.CACHE_KEY }}
         fail-on-cache-miss: true
 
+    - name: Python
+      if: inputs.libraries == 'true'
+      shell: cmd
+      run: |
+        python -m venv TBuild\ThirdParty\python || exit /b 1
+        TBuild\ThirdParty\python\Scripts\python -m pip install --disable-pip-version-check pywin32 || exit /b 1
+        TBuild\ThirdParty\python\Scripts\python -c "import win32api"
+
     - uses: ./TBuild/src/.github/actions/rust
       if: inputs.rust == 'true'
