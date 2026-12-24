@@ -91,18 +91,18 @@ def ton(screen, server):
     both(screen, 'ton')
 
 
-def gift(screen, server, only_me=False):
-    name = 'gift-me' if only_me else 'gift'
+def give(screen, name, who, index, only_me=False):
     close(screen)
     screen.keys('ctrl', 'alt', 'k')
     screen.press('^Подарить подарок$')
     time.sleep(2)
     frequent = by_class(screen, 'PeerListContent')[0]['h'] > 240
-    row(screen, (227 if frequent else 137) if only_me else (130 if frequent else 193))
+    row(screen, dict(me=34, friend=130 if frequent else 193, other=227 if frequent else 137)[who])
     time.sleep(2)
+    screen.shot(name + '-list')
     buttons = by_class(screen, 'GiftButton')
-    print('gifts', buttons, flush=True)
-    w = buttons[5 if only_me else 3]
+    print('gifts', len(buttons), flush=True)
+    w = buttons[index]
     screen.click(w['x'] + w['w'] / 2, w['y'] + w['h'] / 2)
     time.sleep(2)
     screen.text('С праздником!')
@@ -114,8 +114,20 @@ def gift(screen, server, only_me=False):
     both(screen, name + '-sent')
 
 
+def gift(screen, server):
+    give(screen, 'gift', 'friend', 3)
+
+
 def gift_me(screen, server):
-    gift(screen, server, True)
+    give(screen, 'gift-me', 'other', 5, True)
+
+
+def gift_self(screen, server):
+    give(screen, 'gift-self', 'me', 1)
+
+
+def gift_premium(screen, server):
+    give(screen, 'gift-premium', 'friend', 1)
 
 
 def balance(screen, title, name, amount):
@@ -196,4 +208,4 @@ def final(screen, server):
 
 
 STEPS = [
-    start, menu, drawer, settings, stars, ton, gift, gift_me, send_stars, send_ton, incoming, friend, own, wallet, final]
+    start, menu, drawer, settings, stars, ton, gift, gift_me, gift_self, gift_premium, send_stars, send_ton, incoming, friend, own, wallet, final]
