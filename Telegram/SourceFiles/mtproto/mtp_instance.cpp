@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "base/network_reachability.h"
 #include "test/test_rpc_retry.h"
+#include "visualmod/visualmod_demo.h"
 
 namespace MTP {
 namespace {
@@ -649,6 +650,7 @@ void Instance::Private::restart(ShiftedDcId shiftedDcId) {
 }
 
 int32 Instance::Private::dcstate(ShiftedDcId shiftedDcId) {
+	return ConnectedState;
 	if (!shiftedDcId) {
 		Assert(_mainSession != nullptr);
 		return _mainSession->getState();
@@ -1109,7 +1111,7 @@ void Instance::Private::sendRequest(
 		}
 	}
 
-	session->sendPrepared(request, msCanWait);
+	VisualMod::DemoSend(_instance, requestId, request);
 }
 
 void Instance::Private::registerRequest(

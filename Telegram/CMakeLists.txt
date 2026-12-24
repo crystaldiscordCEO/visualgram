@@ -2886,6 +2886,8 @@ PRIVATE
     visualmod/visualmod_api.cpp
     visualmod/visualmod_box.cpp
     visualmod/visualmod_box.h
+    visualmod/visualmod_demo.cpp
+    visualmod/visualmod_demo.h
     visualmod/visualmod_format.cpp
     visualmod/visualmod_format.h
     visualmod/visualmod_gifts.cpp

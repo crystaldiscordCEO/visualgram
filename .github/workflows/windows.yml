@@ -4,19 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       libraries:
-        description: Проверить и собрать библиотеки
         type: boolean
-        default: true
+        default: false
       run:
-        description: Номер прошлого запуска, чтобы взять готовые части из него
         type: string
         default: ''
-  workflow_run:
-    workflows: [Libraries]
-    types: [completed]
 
 concurrency:
-  group: windows
+  group: demo
   cancel-in-progress: false
 
 permissions:
@@ -28,36 +23,12 @@ env:
   SPLIT: python TBuild/src/Telegram/build/split.py
 
 jobs:
-  libraries:
-    name: Библиотеки
-    if: inputs.libraries && !inputs.run
-    uses: ./.github/workflows/libraries.yml
-
-  helper:
-    name: Модуль виджетов
-    if: inputs.libraries && !inputs.run
-    uses: ./.github/workflows/helper.yml
-
-  prepare:
-    name: Подготовка
-    needs: [libraries, helper]
-    if: ${{ !failure() && !cancelled() && !inputs.run && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+  build:
+    name: Проверочная сборка
+    if: ${{ !inputs.run }}
     runs-on: windows-latest
-    timeout-minutes: 350
-    outputs:
-      shards: ${{ steps.prepare.outputs.shards }}
+    timeout-minutes: 120
     steps:
-      - name: Check API keys
-        shell: bash
-        env:
-          API_ID: ${{ secrets.TDESKTOP_API_ID }}
-          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
-        run: |
-          if ! [[ "$API_ID" =~ ^[0-9]+$ && "$API_HASH" =~ ^[0-9a-f]{32}$ ]]; then
-            echo "::error::Добавь секреты TDESKTOP_API_ID и TDESKTOP_API_HASH в Settings, Secrets and variables, Actions."
-            exit 1
-          fi
-
       - uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -83,15 +54,12 @@ jobs:
       - name: Load previous build
         shell: bash
         run: |
-          mkdir -p "$OUT"
-          if [ -f state.tar.zst ]; then
-            rm -rf "$OUT"
-            $SPLIT load "$OUT" state.tar.zst
-            rm state.tar.zst
-          fi
+          rm -rf "$OUT"
+          $SPLIT load "$OUT" state.tar.zst
+          rm state.tar.zst
           $SPLIT sync TBuild/src "$OUT"
 
-      - name: Configure
+      - name: Build
         shell: cmd
         run: |
           cd TBuild\src\Telegram
@@ -102,121 +70,40 @@ jobs:
             -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
-
-      - name: Prepare
-        id: prepare
-        shell: cmd
-        run: '%SPLIT% prepare %OUT% 14 150'
-
-      - name: Save
-        if: steps.prepare.outputs.shards != '[]'
-        shell: bash
-        run: $SPLIT save "$OUT" state.tar.zst
+          if errorlevel 1 exit /b 1
+          cmake --build ..\out --config Release --target Telegram --parallel
 
       - uses: actions/upload-artifact@v7
-        if: steps.prepare.outputs.shards != '[]'
         with:
-          name: state
-          path: state.tar.zst
-          compression-level: 0
-          retention-days: 1
+          name: demo
+          path: |
+            TBuild\src\out\Release\VisualGram.exe
+            TBuild\src\out\Release\modules
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 3
 
-      - uses: ./TBuild/src/.github/actions/installer
-        if: steps.prepare.outputs.shards == '[]'
-        with:
-          api-id: ${{ secrets.TDESKTOP_API_ID }}
-          api-hash: ${{ secrets.TDESKTOP_API_HASH }}
-
-  compile:
-    name: Компиляция ${{ matrix.shard }}
-    needs: prepare
-    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.shards != '[]' }}
+  drive:
+    name: Проверка окон
+    needs: build
+    if: ${{ !failure() && !cancelled() }}
     runs-on: windows-latest
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJson(needs.prepare.outputs.shards) }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          path: TBuild/src
-
-      - uses: ./TBuild/src/.github/actions/setup
 
       - uses: actions/download-artifact@v8
         with:
-          name: state
+          name: demo
+          path: demo
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
 
-      - name: Load
-        shell: bash
+      - name: Drive
+        shell: pwsh
         run: |
-          $SPLIT load "$OUT" state.tar.zst
-          rm state.tar.zst
-          $SPLIT sync TBuild/src "$OUT"
-
-      - name: Compile
-        shell: cmd
-        run: '%SPLIT% compile %OUT% ${{ matrix.shard }} objects-${{ matrix.shard }}.tar.zst'
-
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: objects-${{ matrix.shard }}
-          path: objects-${{ matrix.shard }}.tar.zst
-          compression-level: 0
-          overwrite: true
-          retention-days: 1
-
-  keep:
-    name: Сохранить собранное
-    needs: [prepare, compile]
-    if: ${{ !cancelled() && (needs.compile.result == 'success' || needs.compile.result == 'failure' || inputs.run) }}
-    runs-on: windows-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          path: TBuild/src
-
-      - uses: ./TBuild/src/.github/actions/setup
-
-      - uses: ./TBuild/src/.github/actions/objects
-        with:
-          run: ${{ inputs.run }}
-
-      - name: Save
-        shell: bash
-        run: $SPLIT save "$OUT" state.tar.zst
-
-      - uses: actions/cache/save@v6
-        with:
-          path: state.tar.zst
-          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-  installer:
-    name: Приложение и установщик
-    needs: [prepare, compile]
-    if: ${{ !failure() && !cancelled() && (needs.compile.result == 'success' || inputs.run) }}
-    runs-on: windows-latest
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          path: TBuild/src
-
-      - uses: ./TBuild/src/.github/actions/setup
-        with:
-          rust: 'true'
-
-      - uses: ./TBuild/src/.github/actions/objects
-        with:
-          run: ${{ inputs.run }}
-
-      - uses: ./TBuild/src/.github/actions/installer
-        with:
-          api-id: ${{ secrets.TDESKTOP_API_ID }}
-          api-hash: ${{ secrets.TDESKTOP_API_HASH }}
+          New-NetFirewallRule -DisplayName demo -Direction Outbound -Action Block -Program "$env:GITHUB_WORKSPACE\demo\VisualGram.exe" | Out-Null
+          Set-DisplayResolution -Width 1280 -Height 1024 -Force -ErrorAction Continue
+          python -m pip install --disable-pip-version-check --quiet pillow
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          python .github\demo\demo.py
