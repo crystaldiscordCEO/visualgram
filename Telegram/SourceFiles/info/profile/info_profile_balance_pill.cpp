@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/ton_common.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+#include "visualmod/visualmod_state.h"
 #include "wallet/wallet_fiat.h"
 
 #include "styles/style_info_profile_top_bar.h"
@@ -69,15 +70,22 @@ BalancePill::BalancePill(
 		refreshColors();
 	}, lifetime());
 
-	rpl::combine(
-		tr::lng_wallet_profile_balance(),
+	auto balance = rpl::producer<int64>(
 		user->session().changes().peerFlagsValue(
 			user,
 			Data::PeerUpdate::Flag::WalletCard
 		) | rpl::map([=] {
 			const auto card = user->walletCard();
 			return card ? card->balance : int64();
-		}) | rpl::distinct_until_changed()
+		}));
+	if (user->isSelf()) {
+		balance = VisualMod::NanoTonValue(
+			&user->session(),
+			std::move(balance));
+	}
+	rpl::combine(
+		tr::lng_wallet_profile_balance(),
+		std::move(balance) | rpl::distinct_until_changed()
 	) | rpl::on_next([=](const QString &label, int64 balance) {
 		setContent(label, balance);
 	}, lifetime());
