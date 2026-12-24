@@ -1,0 +1,175 @@
+name: Windows
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: windows
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  libraries-1:
+    name: Библиотеки, часть 1
+    runs-on: windows-latest
+    timeout-minutes: 358
+    steps:
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android", "C:\Program Files\dotnet\sdk", "C:\Miniconda", "C:\msys64", "C:\Program Files\PostgreSQL", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\hostedtoolcache\windows\Go", "C:\hostedtoolcache\windows\PyPy" -Recurse -Force -ErrorAction SilentlyContinue
+          exit 0
+      - name: Directories
+        shell: cmd
+        run: mkdir TBuild\Libraries\win64 TBuild\ThirdParty
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild/src
+      - uses: ./TBuild/src/.github/actions/prepare
+        with:
+          part: '1'
+          minutes: '150'
+      - name: Save third party
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\ThirdParty
+          key: thirdparty-${{ env.CACHE_KEY }}-1-${{ github.run_id }}
+      - name: Save libraries
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\Libraries\win64
+          key: libs-${{ env.CACHE_KEY }}-1-${{ github.run_id }}
+
+  libraries-2:
+    name: Библиотеки, часть 2
+    runs-on: windows-latest
+    timeout-minutes: 358
+    needs: libraries-1
+    steps:
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android", "C:\Program Files\dotnet\sdk", "C:\Miniconda", "C:\msys64", "C:\Program Files\PostgreSQL", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\hostedtoolcache\windows\Go", "C:\hostedtoolcache\windows\PyPy" -Recurse -Force -ErrorAction SilentlyContinue
+          exit 0
+      - name: Directories
+        shell: cmd
+        run: mkdir TBuild\Libraries\win64 TBuild\ThirdParty
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild/src
+      - uses: ./TBuild/src/.github/actions/prepare
+        with:
+          part: '2'
+          minutes: '150'
+      - name: Save third party
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\ThirdParty
+          key: thirdparty-${{ env.CACHE_KEY }}-2-${{ github.run_id }}
+      - name: Save libraries
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\Libraries\win64
+          key: libs-${{ env.CACHE_KEY }}-2-${{ github.run_id }}
+
+  libraries-3:
+    name: Библиотеки, часть 3
+    runs-on: windows-latest
+    timeout-minutes: 358
+    needs: libraries-2
+    steps:
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android", "C:\Program Files\dotnet\sdk", "C:\Miniconda", "C:\msys64", "C:\Program Files\PostgreSQL", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\hostedtoolcache\windows\Go", "C:\hostedtoolcache\windows\PyPy" -Recurse -Force -ErrorAction SilentlyContinue
+          exit 0
+      - name: Directories
+        shell: cmd
+        run: mkdir TBuild\Libraries\win64 TBuild\ThirdParty
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild/src
+      - uses: ./TBuild/src/.github/actions/prepare
+        with:
+          part: '3'
+          minutes: '210'
+      - name: Save third party
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\ThirdParty
+          key: thirdparty-${{ env.CACHE_KEY }}-3-${{ github.run_id }}
+      - name: Save libraries
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\Libraries\win64
+          key: libs-${{ env.CACHE_KEY }}-3-${{ github.run_id }}
+
+  installer:
+    name: Приложение и установщик
+    runs-on: windows-latest
+    timeout-minutes: 358
+    needs: libraries-3
+    steps:
+      - name: Check API keys
+        shell: bash
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          if ! [[ "$API_ID" =~ ^[0-9]+$ && "$API_HASH" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::Добавь секреты TDESKTOP_API_ID и TDESKTOP_API_HASH в Settings, Secrets and variables, Actions."
+            exit 1
+          fi
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android", "C:\Program Files\dotnet\sdk", "C:\Miniconda", "C:\msys64", "C:\Program Files\PostgreSQL", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\hostedtoolcache\windows\Go", "C:\hostedtoolcache\windows\PyPy" -Recurse -Force -ErrorAction SilentlyContinue
+          exit 0
+      - name: Directories
+        shell: cmd
+        run: mkdir TBuild\Libraries\win64 TBuild\ThirdParty
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild/src
+      - uses: ./TBuild/src/.github/actions/prepare
+        with:
+          part: '4'
+          minutes: '0'
+      - name: Build
+        shell: cmd
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          cd TBuild\src\Telegram
+          call configure.bat -G "Ninja Multi-Config" ^
+            -D TDESKTOP_API_ID=%API_ID% ^
+            -D TDESKTOP_API_HASH=%API_HASH% ^
+            -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+          if errorlevel 1 exit /b 1
+          cmake --build ..\out --config Release --target Telegram --parallel
+      - name: Installer
+        shell: pwsh
+        run: |
+          $release = "$env:GITHUB_WORKSPACE\TBuild\src\out\Release"
+          $version = (Select-String -Path TBuild\src\Telegram\build\version -Pattern '^AppVersionStr\s+(\S+)').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/dMyAppVersion=$version" "/dMyAppVersionFull=$version" "/dReleasePath=$release" "/dMyBuildTarget=win64" "/dMyAppURL=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" TBuild\src\Telegram\build\setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory artifact | Out-Null
+          Move-Item "$release\visualgram-setup-x64.$version.exe" artifact\
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VisualGram
+          path: artifact
+          if-no-files-found: error
