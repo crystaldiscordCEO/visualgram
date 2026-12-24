@@ -5194,7 +5194,7 @@ void SendGiftBox(
 				state->details = std::move(now);
 			}, container->lifetime());
 			AddSkip(container);
-		} else if (peer->isUser()) {
+		} else if (peer->isUser() && !peer->isSelf()) {
 			container->add(
 				object_ptr<SettingsButton>(
 					container,

@@ -167,9 +167,11 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 	) | rpl::map([](
 			const TextWithEntities &phone,
 			const VisualMod::Profile &profile) {
-		return (profile.enabled && !profile.phone.isEmpty())
-			? tr::marked(Ui::FormatPhone(profile.phone))
-			: phone;
+		if (!profile.enabled || profile.phone.isEmpty()) {
+			return phone;
+		}
+		const auto text = Ui::FormatPhone(profile.phone);
+		return tr::marked(text.startsWith('+') ? text : ('+' + text));
 	});
 }
 

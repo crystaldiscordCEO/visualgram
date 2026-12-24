@@ -4,6 +4,7 @@
 #include "apiwrap.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "boxes/peer_list_controllers.h"
 #include "core/click_handler_types.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_credits.h"
@@ -20,7 +21,6 @@
 #include "info/peer_gifts/info_peer_gifts_common.h"
 #include "info/peer_gifts/info_peer_gifts_widget.h"
 #include "info/info_memento.h"
-#include "inline_bots/bot_attach_web_view.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/settings_credits_graphics.h"
@@ -32,7 +32,6 @@
 #include "visualmod/visualmod_format.h"
 #include "visualmod/visualmod_state.h"
 #include "window/window_controller.h"
-#include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_credits.h"
@@ -553,7 +552,7 @@ TextWithEntities SendGiftButtonText(TextWithEntities cost) {
 }
 
 QString SendGiftAbout(not_null<PeerData*> peer) {
-	return peer->isUser()
+	return (peer->isUser() && !peer->isSelf())
 		? (u"Настоящие звёзды не тратятся. %1 получит сообщение, которое "
 			"VisualGram покажет как подарок. Если включить «Показать только "
 			"у меня», сообщения не будет."_q.arg(peer->shortName()))
@@ -571,7 +570,9 @@ bool SendGift(
 	const auto stars = std::get_if<GiftTypeStars>(&descriptor);
 	const auto premium = std::get_if<GiftTypePremium>(&descriptor);
 	const auto price = stars ? stars->info.stars : int64(premium->stars);
-	const auto user = onlyMe ? nullptr : peer->asUser();
+	const auto user = (onlyMe || peer->isSelf())
+		? nullptr
+		: peer->asUser();
 	const auto problem = user ? SendProblem(user) : QString();
 	if (!problem.isEmpty()) {
 		controller->showToast(problem);
@@ -613,24 +614,30 @@ void ChooseBalanceRecipient(
 		not_null<Window::SessionController*> controller,
 		MessageKind kind) {
 	const auto weak = base::make_weak(controller);
+	const auto chooser = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
 	const auto chosen = [=](not_null<Data::Thread*> thread) {
-		const auto strong = weak.get();
 		const auto user = thread->peer()->asUser();
-		if (!strong) {
-			return true;
-		} else if (!user || !CanReceive(user)) {
-			strong->showToast(u"Выбери человека, а не бота или группу."_q);
-			return false;
+		if (const auto strong = weak.get(); strong && user) {
+			ShowSendBalance(strong, user, kind);
 		}
-		ShowSendBalance(strong, user, kind);
-		return true;
+		if (const auto box = chooser->get()) {
+			box->closeBox();
+		}
 	};
-	Window::ShowChooseRecipientBox(
-		controller,
-		chosen,
-		rpl::single(u"Кому отправить"_q),
-		nullptr,
-		InlineBots::PeerType::User);
+	const auto filter = [](not_null<Data::Thread*> thread) {
+		const auto user = thread->peer()->asUser();
+		return user && CanReceive(user);
+	};
+	const auto prepare = [](not_null<PeerListBox*> box) {
+		box->setTitle(rpl::single(u"Кому отправить"_q));
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+	};
+	*chooser = controller->show(Box<PeerListBox>(
+		std::make_unique<ChooseRecipientBoxController>(
+			&controller->session(),
+			chosen,
+			filter),
+		prepare));
 }
 
 } // namespace VisualMod

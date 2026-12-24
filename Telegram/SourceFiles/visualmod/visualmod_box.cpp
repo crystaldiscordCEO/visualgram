@@ -48,7 +48,7 @@ void MenuBox(
 		return result;
 	};
 	const auto enabled = addToggle(
-		u"Показывать визуальные данные"_q,
+		u"Визуальные данные"_q,
 		was.enabled);
 	const auto premium = addToggle(u"Telegram Premium"_q, was.premium);
 
