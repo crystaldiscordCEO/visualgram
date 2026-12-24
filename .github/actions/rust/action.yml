@@ -1,0 +1,12 @@
+name: Rust
+description: Installs the Rust toolchain used by the widget helper.
+runs:
+  using: composite
+  steps:
+    - name: Install
+      shell: cmd
+      run: TBuild\src\Telegram\build\prepare\win.bat skip-debug keep-good silent rust
+
+    - name: Times
+      shell: bash
+      run: find TBuild/ThirdParty/rust -type f -exec touch -d 2020-01-01 {} +

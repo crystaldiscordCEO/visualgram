@@ -16,6 +16,7 @@ COMPILE = re.compile(r'^(?:C|CXX)_COMPILER__')
 DIRTY = re.compile(r'^\[\d+/\d+\] Building (?:C|CXX) object (.+?)\s*$')
 BROKEN_PCH = re.compile(r'error C(?:1852|1853|1902|2855|2859|3859)\b')
 PCH = 'cmake_pch'
+FIRST_BUILD = 1577836800
 
 
 def fail(text):
@@ -358,7 +359,7 @@ def read_sources(root, prefix=''):
 def sync(root, out):
     path = out / STATE / 'sources.json'
     known = json.loads(path.read_text()) if path.exists() else {}
-    now = int(time.time())
+    now = int(time.time()) if known else FIRST_BUILD
     result = {}
     changed = 0
     for name, blob in read_sources(root):

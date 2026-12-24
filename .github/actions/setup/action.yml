@@ -1,6 +1,9 @@
 name: Setup
 description: Restores the libraries and prepares the compiler for the Windows x64 application build.
 inputs:
+  libraries:
+    description: Restore the prepared libraries
+    default: 'true'
   rust:
     description: Install the Rust toolchain
     default: 'false'
@@ -18,6 +21,8 @@ runs:
         KEY="$( (cat Telegram/build/prepare/prepare.py .github/workflows/libraries.yml; echo "$SDK") | sha256sum | cut -c1-32)"
         echo "SDK=$SDK" >> $GITHUB_ENV
         echo "CACHE_KEY=$KEY" >> $GITHUB_ENV
+        HELPER="$( (echo "$KEY"; cat Telegram/cmake/build_widget_helper_rust.cmake; git ls-tree HEAD Telegram/ThirdParty/) | sha256sum | cut -c1-32)"
+        echo "HELPER_KEY=$HELPER" >> $GITHUB_ENV
 
     - uses: Eden-CI/msvc-dev-cmd@1bd71f95d6f3d1b2b3395b335cc63bcdc90cf223
       with:
@@ -32,6 +37,7 @@ runs:
         nuget sources Add -Source https://api.nuget.org/v3/index.json & exit /b 0
 
     - name: Qt
+      if: inputs.libraries == 'true'
       uses: actions/cache/restore@v6
       with:
         path: TBuild\Libraries\win64
@@ -39,6 +45,7 @@ runs:
         fail-on-cache-miss: true
 
     - name: Media
+      if: inputs.libraries == 'true'
       uses: actions/cache/restore@v6
       with:
         path: TBuild\Libraries\win64
@@ -46,6 +53,7 @@ runs:
         fail-on-cache-miss: true
 
     - name: WebRTC
+      if: inputs.libraries == 'true'
       uses: actions/cache/restore@v6
       with:
         path: TBuild\Libraries\win64
@@ -53,18 +61,12 @@ runs:
         fail-on-cache-miss: true
 
     - name: Other libraries
+      if: inputs.libraries == 'true'
       uses: actions/cache/restore@v6
       with:
         path: TBuild\Libraries\win64
         key: libs-misc-${{ env.CACHE_KEY }}
         fail-on-cache-miss: true
 
-    - name: Rust
+    - uses: ./TBuild/src/.github/actions/rust
       if: inputs.rust == 'true'
-      shell: cmd
-      run: TBuild\src\Telegram\build\prepare\win.bat skip-debug keep-good silent rust
-
-    - name: Rust times
-      if: inputs.rust == 'true'
-      shell: bash
-      run: find TBuild/ThirdParty/rust -type f -exec touch -d 2020-01-01 {} +

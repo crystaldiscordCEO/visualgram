@@ -7,6 +7,9 @@ on:
         description: Проверить и собрать библиотеки
         type: boolean
         default: true
+  workflow_run:
+    workflows: [Libraries]
+    types: [completed]
 
 concurrency:
   group: windows
@@ -25,10 +28,15 @@ jobs:
     if: inputs.libraries
     uses: ./.github/workflows/libraries.yml
 
+  helper:
+    name: Модуль виджетов
+    if: inputs.libraries
+    uses: ./.github/workflows/helper.yml
+
   prepare:
     name: Подготовка
-    needs: libraries
-    if: ${{ !failure() && !cancelled() }}
+    needs: [libraries, helper]
+    if: ${{ !failure() && !cancelled() && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 350
     outputs:
@@ -43,6 +51,12 @@ jobs:
         with:
           rust: 'true'
 
+      - name: Ready helper
+        uses: actions/cache/restore@v6
+        with:
+          path: TBuild\src\out\widget_helper_rust
+          key: helper-${{ env.HELPER_KEY }}
+
       - name: Previous build
         uses: actions/cache/restore@v6
         with:
@@ -55,6 +69,7 @@ jobs:
         run: |
           mkdir -p "$OUT"
           if [ -f state.tar.zst ]; then
+            rm -rf "$OUT"
             zstd -d --rm state.tar.zst
             $SPLIT load "$OUT" state.tar
             rm state.tar
@@ -76,7 +91,7 @@ jobs:
       - name: Prepare
         id: prepare
         shell: cmd
-        run: '%SPLIT% prepare %OUT% 8 150'
+        run: '%SPLIT% prepare %OUT% 14 150'
 
       - name: Save
         shell: bash

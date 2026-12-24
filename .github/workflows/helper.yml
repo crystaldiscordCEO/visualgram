@@ -1,0 +1,56 @@
+name: Helper
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Rust
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild/src
+
+      - uses: ./TBuild/src/.github/actions/setup
+        with:
+          libraries: 'false'
+
+      - name: Look for a ready helper
+        id: ready
+        uses: actions/cache/restore@v6
+        with:
+          path: TBuild\src\out\widget_helper_rust
+          key: helper-${{ env.HELPER_KEY }}
+          lookup-only: true
+
+      - uses: ./TBuild/src/.github/actions/rust
+        if: steps.ready.outputs.cache-hit != 'true'
+
+      - name: Build
+        if: steps.ready.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          BUILD="$(cygpath -m "$GITHUB_WORKSPACE")/TBuild"
+          find "$BUILD/src/Telegram/ThirdParty" -type f -exec touch -d 2020-01-01 {} +
+          MSYS2_ARG_CONV_EXCL='*' cmake \
+            "-DHELPER_ROOT=$BUILD/src/Telegram/ThirdParty/twidget/rust" \
+            "-DHELPER_OUT=$BUILD/src/out/widget_helper_rust" \
+            "-DHELPER_CARGO=$BUILD/ThirdParty/rust/cargo/bin/cargo.exe" \
+            -DHELPER_TARGET=x86_64-win7-windows-msvc \
+            "-DHELPER_RUSTUP_HOME=$BUILD/ThirdParty/rust/rustup" \
+            "-DHELPER_CARGO_HOME=$BUILD/ThirdParty/rust/cargo" \
+            -P "$BUILD/src/Telegram/cmake/build_widget_helper_rust.cmake"
+
+      - name: Save
+        if: steps.ready.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: TBuild\src\out\widget_helper_rust
+          key: helper-${{ env.HELPER_KEY }}
