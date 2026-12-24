@@ -351,7 +351,8 @@ def read_sources(root, prefix=''):
         info, name = record.split('\t', 1)
         mode, blob, _ = info.split()
         if mode == '160000':
-            yield from read_sources(root / name, prefix + name + '/')
+            if (root / name / '.git').exists():
+                yield from read_sources(root / name, prefix + name + '/')
         else:
             yield prefix + name, blob
 
