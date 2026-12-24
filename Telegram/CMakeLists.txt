@@ -2880,6 +2880,7 @@ PRIVATE
     window/section_memento.h
     window/section_widget.cpp
     window/section_widget.h
+    visualmod/visualmod_api.cpp
     visualmod/visualmod_box.cpp
     visualmod/visualmod_box.h
     visualmod/visualmod_gifts.cpp
@@ -3259,9 +3260,11 @@ target_include_directories(Telegram PRIVATE ${src_loc})
 
 target_compile_definitions(Telegram
 PRIVATE
-    TDESKTOP_API_ID=${TDESKTOP_API_ID}
-    TDESKTOP_API_HASH=${TDESKTOP_API_HASH}
     G_LOG_DOMAIN="Telegram"
+)
+set_source_files_properties(${src_loc}/visualmod/visualmod_api.cpp PROPERTIES
+    COMPILE_DEFINITIONS "TDESKTOP_API_ID=${TDESKTOP_API_ID};TDESKTOP_API_HASH=${TDESKTOP_API_HASH}"
+    SKIP_PRECOMPILE_HEADERS ON
 )
 
 get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

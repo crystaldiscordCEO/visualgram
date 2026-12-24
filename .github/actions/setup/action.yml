@@ -1,0 +1,70 @@
+name: Setup
+description: Restores the libraries and prepares the compiler for the Windows x64 application build.
+inputs:
+  rust:
+    description: Install the Rust toolchain
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Environment
+      shell: bash
+      working-directory: TBuild/src
+      run: |
+        git config --global user.email "build@example.com"
+        git config --global user.name "Build"
+        git config --global --add safe.directory '*'
+        SDK="$(grep "SDK version" docs/building-win.md | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')"
+        KEY="$( (cat Telegram/build/prepare/prepare.py .github/workflows/libraries.yml; echo "$SDK") | sha256sum | cut -c1-32)"
+        echo "SDK=$SDK" >> $GITHUB_ENV
+        echo "CACHE_KEY=$KEY" >> $GITHUB_ENV
+
+    - uses: Eden-CI/msvc-dev-cmd@1bd71f95d6f3d1b2b3395b335cc63bcdc90cf223
+      with:
+        arch: x64
+        sdk: ${{ env.SDK }}
+        toolset: '14.44'
+
+    - name: NuGet sources
+      shell: cmd
+      run: |
+        nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+        nuget sources Add -Source https://api.nuget.org/v3/index.json & exit /b 0
+
+    - name: Qt
+      uses: actions/cache/restore@v6
+      with:
+        path: TBuild\Libraries\win64
+        key: libs-qt-${{ env.CACHE_KEY }}
+        fail-on-cache-miss: true
+
+    - name: Media
+      uses: actions/cache/restore@v6
+      with:
+        path: TBuild\Libraries\win64
+        key: libs-media-${{ env.CACHE_KEY }}
+        fail-on-cache-miss: true
+
+    - name: WebRTC
+      uses: actions/cache/restore@v6
+      with:
+        path: TBuild\Libraries\win64
+        key: libs-webrtc-${{ env.CACHE_KEY }}
+        fail-on-cache-miss: true
+
+    - name: Other libraries
+      uses: actions/cache/restore@v6
+      with:
+        path: TBuild\Libraries\win64
+        key: libs-misc-${{ env.CACHE_KEY }}
+        fail-on-cache-miss: true
+
+    - name: Rust
+      if: inputs.rust == 'true'
+      shell: cmd
+      run: TBuild\src\Telegram\build\prepare\win.bat skip-debug keep-good silent rust
+
+    - name: Rust times
+      if: inputs.rust == 'true'
+      shell: bash
+      run: find TBuild/ThirdParty/rust -type f -exec touch -d 2020-01-01 {} +
