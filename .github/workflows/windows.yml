@@ -11,7 +11,7 @@ on:
         default: ''
 
 concurrency:
-  group: demo
+  group: demo-${{ inputs.run || 'build' }}
   cancel-in-progress: false
 
 permissions:

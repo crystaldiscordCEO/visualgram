@@ -1,6 +1,7 @@
 import time
 
 FRIEND = 5000000002
+FRIEND_ROW = 90
 GIFT = '🎁 Визуальный подарок из мода VisualGram\nvg-gift:5170000000000000007\nЭто тебе'
 STARS = '🌟 Визуальные звёзды из мода VisualGram: 700\nvg-stars:700'
 TON = '💎 Визуальные TON из мода VisualGram: 3.25\nvg-ton:3250000000\nНа новый год'
@@ -97,7 +98,7 @@ def gift(screen, server, only_me=False):
     screen.keys('ctrl', 'alt', 'k')
     screen.press('^Подарить подарок$')
     time.sleep(2)
-    row(screen, 193)
+    row(screen, 227 if only_me else 193)
     time.sleep(2)
     buttons = by_class(screen, 'GiftButton')
     print('gifts', buttons, flush=True)
@@ -123,12 +124,12 @@ def balance(screen, title, name, amount):
     screen.press(title)
     time.sleep(1.5)
     screen.shot(name + '-list')
-    row(screen, 90)
+    row(screen, FRIEND_ROW)
     screen.text(amount)
     screen.keys('tab')
     screen.text('На кофе')
     both(screen, name)
-    screen.press('^(Send|Отправить)')
+    screen.press('^(Send|Отправить)$', 'RoundButton')
     time.sleep(2)
     both(screen, name + '-sent')
 
@@ -153,7 +154,7 @@ def wallet(screen, server):
 
 def incoming(screen, server):
     close(screen)
-    screen.click(200, 182)
+    screen.click(200, 120)
     time.sleep(1.5)
     for text in (STARS, TON, PREMIUM, GIFT):
         name = text.split('vg-')[1].split(':')[0]
@@ -168,12 +169,10 @@ def incoming(screen, server):
 
 def friend(screen, server):
     close(screen)
-    screen.click(200, 182)
+    screen.click(200, 120)
     time.sleep(1)
-    screen.click(560, 62)
-    time.sleep(2)
     both(screen, 'friend')
-    screen.press('Gifts|Подарки')
+    screen.press('(?i)gift', 'SettingsButton')
     time.sleep(2)
     both(screen, 'friend-gifts')
 
@@ -183,6 +182,9 @@ def own(screen, server):
     screen.press('^My Profile')
     time.sleep(2.5)
     both(screen, 'own')
+    screen.press('^Gifts$', 'SettingsButton')
+    time.sleep(2)
+    both(screen, 'own-gifts')
 
 
 def final(screen, server):
