@@ -36,6 +36,10 @@ CloseApplications=force
 DisableDirPage=no
 DisableProgramGroupPage=no
 WizardStyle=modern
+#ifdef MyPassword
+Encryption=yes
+Password={#MyPassword}
+#endif
 
 #ifndef MyOutputBaseFilename
   #if MyBuildTarget == "winarm"

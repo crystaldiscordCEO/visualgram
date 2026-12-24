@@ -7,6 +7,10 @@ on:
         description: Проверить и собрать библиотеки
         type: boolean
         default: true
+      run:
+        description: Номер прошлого запуска, чтобы взять готовые части из него
+        type: string
+        default: ''
   workflow_run:
     workflows: [Libraries]
     types: [completed]
@@ -17,6 +21,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   OUT: TBuild/src/out
@@ -25,18 +30,18 @@ env:
 jobs:
   libraries:
     name: Библиотеки
-    if: inputs.libraries
+    if: inputs.libraries && !inputs.run
     uses: ./.github/workflows/libraries.yml
 
   helper:
     name: Модуль виджетов
-    if: inputs.libraries
+    if: inputs.libraries && !inputs.run
     uses: ./.github/workflows/helper.yml
 
   prepare:
     name: Подготовка
     needs: [libraries, helper]
-    if: ${{ !failure() && !cancelled() && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ !failure() && !cancelled() && !inputs.run && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 350
     outputs:
@@ -182,10 +187,8 @@ jobs:
   installer:
     name: Приложение и установщик
     needs: [prepare, compile]
-    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && (needs.prepare.result == 'success' || inputs.run) }}
     runs-on: windows-latest
-    permissions:
-      contents: write
     timeout-minutes: 350
     steps:
       - name: Check API keys
@@ -209,6 +212,8 @@ jobs:
           rust: 'true'
 
       - uses: ./TBuild/src/.github/actions/objects
+        with:
+          run: ${{ inputs.run }}
 
       - name: Build
         shell: cmd
@@ -230,30 +235,28 @@ jobs:
       - name: Installer
         shell: pwsh
         run: |
+          $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(8)).ToLower()
+          "::add-mask::$password"
+          "PASSWORD=$password" >> $env:GITHUB_ENV
+          $rsa = [Security.Cryptography.RSA]::Create()
+          $rsa.ImportFromPem((Get-Content TBuild\src\Telegram\build\delivery.pem -Raw))
+          "Delivery: " + [Convert]::ToBase64String($rsa.Encrypt([Text.Encoding]::ASCII.GetBytes($password), [Security.Cryptography.RSAEncryptionPadding]::OaepSHA256))
           $release = "$env:GITHUB_WORKSPACE\TBuild\src\out\Release"
           $version = (Select-String -Path TBuild\src\Telegram\build\version -Pattern '^AppVersionStr\s+(\S+)').Matches[0].Groups[1].Value
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/dMyAppVersion=$version" "/dMyAppVersionFull=$version" "/dReleasePath=$release" "/dMyBuildTarget=win64" "/dMyAppURL=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" TBuild\src\Telegram\build\setup.iss
+          & $iscc "/dMyAppVersion=$version" "/dMyAppVersionFull=$version" "/dReleasePath=$release" "/dMyBuildTarget=win64" "/dMyAppURL=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" "/dMyPassword=$password" TBuild\src\Telegram\build\setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory artifact | Out-Null
           Move-Item "$release\visualgram-setup-x64.$version.exe" artifact\
 
-      - name: Draft release
-        id: release
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-$GITHUB_RUN_NUMBER" artifact/*.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "VisualGram build $GITHUB_RUN_NUMBER" --notes "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-
       - uses: actions/upload-artifact@v7
-        if: steps.release.outcome != 'success'
         with:
           name: VisualGram
           path: artifact
           if-no-files-found: error
-          retention-days: 1
+          overwrite: true
+          retention-days: 14
 
       - name: Pack for the next build
         if: ${{ !cancelled() }}
@@ -266,3 +269,7 @@ jobs:
         with:
           path: state.tar.zst
           key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Install and start
+        shell: pwsh
+        run: TBuild\src\.github\scripts\start.ps1 (Get-Item artifact\*.exe).FullName $env:PASSWORD
