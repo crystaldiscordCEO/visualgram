@@ -1,0 +1,69 @@
+name: Measure
+
+on: push
+
+permissions:
+  contents: read
+
+env:
+  OUT: TBuild/src/out
+  SPLIT: python TBuild/src/Telegram/build/split.py
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild/src
+
+      - uses: ./TBuild/src/.github/actions/setup
+        with:
+          rust: 'true'
+
+      - name: Ready helper
+        uses: actions/cache/restore@v6
+        with:
+          path: TBuild\src\out\widget_helper_rust
+          key: helper-${{ env.HELPER_KEY }}
+
+      - name: Previous build
+        uses: actions/cache/restore@v6
+        with:
+          path: state.tar.zst
+          key: build-${{ env.CACHE_KEY }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-${{ env.CACHE_KEY }}-
+
+      - name: Load previous build
+        shell: bash
+        run: |
+          mkdir -p "$OUT"
+          if [ -f state.tar.zst ]; then
+            rm -rf "$OUT"
+            $SPLIT load "$OUT" state.tar.zst
+            rm state.tar.zst
+          fi
+          $SPLIT sync TBuild/src "$OUT"
+
+      - name: Configure
+        shell: cmd
+        run: |
+          cd TBuild\src\Telegram
+          call configure.bat -G "Ninja Multi-Config" ^
+            -D TDESKTOP_API_ID=1 ^
+            -D TDESKTOP_API_HASH=none ^
+            -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+
+      - name: Prepare
+        id: prepare
+        shell: cmd
+        run: '%SPLIT% prepare %OUT% 14 150'
+
+      - name: Measure
+        shell: cmd
+        run: python TBuild\src\Telegram\build\measure.py %OUT%
