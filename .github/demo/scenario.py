@@ -187,6 +187,8 @@ def friend(screen, server):
     screen.press('(?i)gift', 'SettingsButton')
     time.sleep(2)
     both(screen, 'friend-gifts')
+    for index in range(5):
+        screen.shot(f'repeat-{index}')
 
 
 def own(screen, server):
